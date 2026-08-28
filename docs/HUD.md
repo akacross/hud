@@ -196,6 +196,12 @@ repositions, recolours or hides: the turf name, the turf-owner label, the
 wristwatch, the logo, the three-part HP bar, the HP readout and the armour
 readout.
 
+> **Status: Paraiso works. Horizon does not, yet.** The `hrp` signatures below
+> are the ones recovered from this file's history and they match nothing
+> Horizon draws today - see *Signatures cannot be recovered, only captured*.
+> The mechanism is right; that one table is not. `/hud td` is how it gets
+> fixed.
+
 ### Why it is a table and not two copies
 
 hud supported **Horizon** until 1.4.37, with `hzg` spelled into forty call
@@ -225,6 +231,44 @@ network and never survive an `==` against a literal, so the *formatted* value is
 what is matched - which is also why they are written to full printed precision
 rather than rounded. `hud_test.lua` asserts they still stringify to what the
 script matches, so a LuaJIT formatting change cannot make them quietly stop.
+
+### Signatures cannot be recovered, only captured
+
+This is the lesson 1.4.39 shipped and 1.4.40 corrected.
+
+The Horizon table above was restored from this file's own git history, where it
+had sat **untouched from the first commit (2025-08-01) to the last one that
+carried it (2026-08-23)**. That it existed, compiled and read plausibly said
+nothing about whether it matched, and it does not: Horizon changed its HUD at
+some point in that year, nobody re-derived the values, and the author had moved
+to Paraiso by then so nothing surfaced it.
+
+There was evidence in the repository the whole time. `hud_test.lua` carries a
+comment saying its old fixture "matched nothing" and that the signatures were
+re-derived in 1.4.37 - that note is about the Paraiso values being fixed, and
+by the same token about the Horizon ones never having been.
+
+Paraiso's work because they were derived **against the live server** in 1.4.37.
+That is the only way these are ever obtained.
+
+So a profile carries a `verified` flag, the entry says on connect when a
+server's signatures are unverified rather than reporting overrides as active
+while doing nothing, and there is a command for producing real ones:
+
+```
+/hud td            every live textdraw, in the form SERVERS wants
+/hud td turf       filtered by text
+```
+
+It prints `id`, position and letter size as the **exact strings** the matchers
+compare, plus how many draws the active profile matched - which is the number
+that says whether a profile is real. The full dump goes to `moonloader.log`.
+The read-only count comes from `srvApplySlot(id, 'probe')`, the same matcher the
+overrides use, so the diagnostic cannot drift from the thing it diagnoses.
+
+The unverified table is kept rather than deleted: it costs nothing, because
+every override sits behind a signature test that fails, so Horizon currently
+gets exactly what an unknown server gets.
 
 ### Which server is live
 

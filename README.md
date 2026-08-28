@@ -21,6 +21,7 @@ script repairs it from this repository on the next load and reloads itself.
 |---|---|
 | `/hud` | the settings window |
 | `/hud render` | which renderer is drawing, and which font each text row actually got |
+| `/hud td [filter]` | dump the server's textdraws, and how many this script matches |
 
 The menu also has a keybind, rebindable on the Keybinds tab.
 
@@ -34,8 +35,10 @@ the same size either way.
 
 ## The server's own textdraws
 
-Two servers are supported - **Horizon** and **Paraiso** - and the right one is
-picked from the server you join.
+**Paraiso** is supported and works. **Horizon** is recognised and has a profile,
+but its values are stale and currently match nothing the server draws - the
+mechanism is in place, the numbers are not. Running `/hud td` on Horizon prints
+what is needed to finish it.
 
 Each draws seven things of its own that this can reposition, recolour or hide:
 the turf name, the turf owner label, the wristwatch, the logo, the HP bar, and

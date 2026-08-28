@@ -1,12 +1,17 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.39")
+script_version("1.4.40")
 script_author("akacross")
 script_url("https://akacross.net/")
 
 local changelog = {
+    ["1.4.40"] = {
+        "Correction to 1.4.39: the Horizon support added there does not work. The values it used were recovered from this script's own history, where they had not been touched in a year, and they match nothing Horizon draws today. Paraiso is unaffected and still works",
+        "Added /hud td, which dumps every textdraw the server is drawing in the exact form the script matches on. Run it on a server whose overrides do nothing and the output is what is needed to make them work",
+        "The script now says on connect when a server's signatures are unverified, instead of reporting the overrides as active and doing nothing",
+    },
     ["1.4.39"] = {
-        "Horizon is supported again, and Paraiso still is. The server textdraw overrides were written for Horizon until 1.4.37, which replaced them with Paraiso's; both are now built in and the right one is picked from the server you are on",
+        "Groundwork for supporting Horizon alongside Paraiso: the server is a table of signatures now rather than being spelled through the whole script, so a second one is an entry instead of a rewrite. The Horizon entry itself does not work yet - see 1.4.40",
         "Each server keeps its own layout. The two draw these in different places, so one set of positions could never be right on both - your Horizon layout and your Paraiso layout are saved separately and neither overwrites the other",
         "The Server tab has a picker, so you can lay out a server you are not currently on - including from single player, which is where most people set this up",
         "The overrides now stay switched off on a server that is neither of those. Previously the turf line was matched by a size both servers share, so an unrelated server drawing anything at that size had it moved off your screen by a HUD that had never heard of it",
@@ -1462,16 +1467,23 @@ function main()
             formattedAddChatMessage("Update in progress. Please wait a moment.", -1)
             return
         end
-        -- `/hud render` says what is drawing and what it resolved. Everything
-        -- else is the menu, which is what /hud has always done.
+        -- `/hud render` says what is drawing and what it resolved, and
+        -- `/hud td [filter]` dumps the server's textdraws in the form the
+        -- SERVERS table wants. Everything else is the menu, which is what
+        -- /hud has always done.
         if arg and arg:lower():match('^%s*render%s*$') then
             renderReport()
+            return
+        end
+        local tdFilter = arg and arg:match('^%s*td%s*(.-)%s*$')
+        if tdFilter then
+            textdrawReport(tdFilter ~= '' and tdFilter or nil)
             return
         end
         menu.settings[0] = not menu.settings[0]
     end)
 
-    print(('[HUD] ready - /hud, /hud render (menu: %s)')
+    print(('[HUD] ready - /hud, /hud render, /hud td (menu: %s)')
         :format(keybindsM.bindLabel(Keybinds.Menu)))
 
     -- Download Icons and Initialize HUD
@@ -1823,8 +1835,23 @@ end
     printed precision rather than rounded.
 ]]
 local SERVERS = {
+    --[[
+        UNVERIFIED. These signatures come from this file's own history, where
+        they sat untouched from the first commit (2025-08-01) to the last one
+        that carried them (2026-08-23) - and they match NOTHING on Horizon
+        today. Reported from the game, 2026-08-28.
+
+        They are kept rather than deleted because they are a starting point and
+        a record of what was tried, and because a profile that matches nothing
+        costs nothing: every override is behind a signature test that fails, so
+        Horizon currently gets the same treatment as any unknown server.
+
+        Replace them from `/hud td` run on Horizon. The letter w / h column of
+        that dump is exactly what `sig.*` holds, as the printed strings.
+    ]]
     hrp = {
         id = 'hrp', cfg = 'hrp', label = 'Horizon',
+        verified = false,
         logoText = 'hzgaming.net',
         sig = {
             turfW = "0.23999999463558", turfH = "1.2000000476837",
@@ -1847,8 +1874,10 @@ local SERVERS = {
             return nil
         end,
     },
+    -- Re-derived in 1.4.37 against the live server, and confirmed working.
     prp = {
         id = 'prp', cfg = 'prp', label = 'Paraiso',
+        verified = true,
         logoText = 'pgaming.net',
         sig = {
             turfW = "0.23999999463558", turfH = "1.2000000476837",
@@ -1920,8 +1949,17 @@ local function adoptProfile(profile)
     srvKnown = known
     srvInvalidateSlots()
     if known then
-        print(('[HUD] server: %s (%s) - server textdraw overrides active')
-            :format(profile.name, profile.id))
+        local entry = SERVERS[profile.id]
+        if entry.verified then
+            print(('[HUD] server: %s (%s) - server textdraw overrides active')
+                :format(profile.name, profile.id))
+        else
+            -- Said plainly, because the alternative is a user concluding the
+            -- feature is broken when what is actually wrong is one table.
+            print(('[HUD] server: %s (%s) - the textdraw signatures for this server are UNVERIFIED')
+                :format(profile.name, profile.id))
+            print('[HUD] run /hud td here and the dump can be turned into a working profile')
+        end
         srvTextDraws()
     elseif profile then
         print(('[HUD] server: %s - no textdraw overrides for it, leaving the server HUD alone')
@@ -3008,6 +3046,96 @@ function renderReport()
     end
 end
 
+--[[
+    THE TEXTDRAW DUMP - `/hud td [filter]`.
+
+    WHY THIS EXISTS. The overrides below match the server's draws by their
+    letter size and position, compared as PRINTED STRINGS. Those values cannot
+    be guessed, read off a screenshot, or inferred from another server: they
+    have to be captured from the server that sends them.
+
+    That is not a hypothetical. The Horizon profile shipped in 1.4.39 was
+    recovered from this file's own history, where it had sat untouched for a
+    year - and it matched nothing, because nobody had re-derived it after
+    Horizon changed its HUD. Paraiso's values were re-derived in 1.4.37 and
+    work. The difference between the two is exactly this command.
+
+    So: it prints every live textdraw in the form the SERVERS table wants, and
+    it says how many the ACTIVE profile currently matches - which is the number
+    that tells you whether a profile is real or wishful.
+
+    The full dump goes to moonloader.log; the pool is up to 2304 slots and
+    chat holds a few lines.
+]]
+function textdrawReport(filter)
+    local s = srv()
+    local profileName = 'none detected'
+    if rpM and rpM.profile then
+        local okP, prof = pcall(rpM.profile)
+        if okP and prof then
+            profileName = ('%s (%s)'):format(prof.name, prof.id)
+        end
+    end
+
+    local lines = {}
+    lines[#lines + 1] = ('server:  %s'):format(profileName)
+    lines[#lines + 1] = ('profile: %s'):format(
+        s and ('%s - overrides ACTIVE'):format(s.label) or 'no SERVERS entry - overrides inert')
+    if filter then lines[#lines + 1] = ('filter:  %q'):format(filter) end
+    lines[#lines + 1] = ''
+    lines[#lines + 1] = ('%6s  %-34s  %-34s  %-10s  %s')
+        :format('id', 'pos x / y', 'letter w / h', 'color', 'text')
+
+    local shown, total, matched = 0, 0, 0
+    local lower = filter and filter:lower() or nil
+
+    for id = 0, TD_MAX do
+        if sampTextdrawIsExists(id) then
+            total = total + 1
+            local okAll, posX, posY, letW, letH, color, text = pcall(function()
+                local x, y = sampTextdrawGetPos(id)
+                local w, h, c = sampTextdrawGetLetterSizeAndColor(id)
+                return x, y, w, h, c, sampTextdrawGetString(id)
+            end)
+            if okAll then
+                text = text or ''
+                -- The single-line form, so a multi-line draw does not break
+                -- the table. ~n~ is the server's newline token.
+                local flat = text:gsub('~n~', ' | ')
+                if not lower or flat:lower():find(lower, 1, true) then
+                    shown = shown + 1
+                    lines[#lines + 1] = ('%6d  %-34s  %-34s  %-10s  %s'):format(
+                        id,
+                        ('%s / %s'):format(tostring(posX), tostring(posY)),
+                        ('%s / %s'):format(tostring(letW), tostring(letH)),
+                        ('%08X'):format(color % 0x100000000),
+                        flat)
+                end
+                -- Counted against the ACTIVE profile, unfiltered: this is the
+                -- health check, not part of the listing.
+                if s and srvSlotMatches(id) then matched = matched + 1 end
+            end
+        end
+    end
+
+    lines[#lines + 1] = ''
+    lines[#lines + 1] = ('%d textdraw(s) live, %d listed, %d matched by the active profile')
+        :format(total, shown, matched)
+    if s and matched == 0 and total > 0 then
+        lines[#lines + 1] = ''
+        lines[#lines + 1] = 'NOTHING MATCHED. The signatures for this server are wrong or stale.'
+        lines[#lines + 1] = 'Copy the rows above into the SERVERS table in hud.lua - the letter'
+        lines[#lines + 1] = 'w / h column is what sig.* holds, as the exact strings printed here.'
+    end
+
+    print('---- hud textdraw dump ----')
+    for i = 1, #lines do print(lines[i]) end
+    print('---------------------------')
+
+    formattedAddChatMessage(('%d textdraw(s) live, %d matched by %s - detail in moonloader.log')
+        :format(total, matched, s and s.label or 'no profile'), -1)
+end
+
 --- Hand every texture back and forget them, so loadTextures() rebuilds.
 local function releaseTextures()
     local textures = assets.weapTextures
@@ -3592,6 +3720,12 @@ end
     call srvTextDraws SEVEN times and sweep the whole pool on each.
 
     Returns whether the slot is one of ours, which is what builds the cache.
+
+    `only = 'probe'` is the READ-ONLY form: it matches no row number, so every
+    write below is skipped and only the return value is produced. That is what
+    `/hud td` counts with, and it is a sentinel rather than a second copy of
+    the matching precisely because a diagnostic that drifts from the code it
+    is diagnosing is worse than no diagnostic.
 ]]
 local function srvApplySlot(slot, only)
     local s, cfg = srv(), srvCfg()
@@ -3674,6 +3808,12 @@ local function srvApplySlot(slot, only)
     end
 
     return matched
+end
+
+--- Does this slot match the active profile? No writes. See srvApplySlot's
+--- `probe` note. Global because /hud td is defined above this point.
+function srvSlotMatches(slot)
+    return srvApplySlot(slot, 'probe')
 end
 
 function srvTextDraws(id)
