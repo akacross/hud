@@ -255,8 +255,29 @@ function M.colorEdit(label, argb, withAlpha)
         if withAlpha then buf[3] = c.a end
     end
 
-    local changed = withAlpha and imgui.ColorEdit4(label, buf, COLOR_FLAGS)
-                              or imgui.ColorEdit3(label, buf, COLOR_FLAGS)
+    --[[
+        PICK THE FUNCTION, THEN CALL IT ONCE.
+
+        This was `withAlpha and imgui.ColorEdit4(...) or imgui.ColorEdit3(...)`,
+        and `a and f() or g()` is only a conditional when f() cannot return
+        false. A colour editor returns whether the user CHANGED it, so on every
+        frame they were not dragging it the ColorEdit4 call returned false, the
+        `or` arm was taken, and ColorEdit3 ran as well - drawing a second
+        swatch, on its own line, under the first.
+
+        It looked like a duplicated call site and it was one expression.
+
+        reports.lua found and fixed this in its own copy of this helper, and
+        left a comment describing the exact symptom - "two swatches per row,
+        the second one wrapping onto the next line". hud's copy kept the bug,
+        which is the drift these shared helpers exist to stop: driving,
+        fastmap, autobind and akacross.ui all pick the FUNCTION first
+        (`useAlpha and imgui.ColorEdit4 or imgui.ColorEdit3`), which is safe
+        because a function value is never false. Only this one called through
+        the ternary.
+    ]]
+    local editor = withAlpha and imgui.ColorEdit4 or imgui.ColorEdit3
+    local changed = editor(label, buf, COLOR_FLAGS)
     if changed then
         local out = withAlpha and colorsM.joinARGB(buf[3], buf[0], buf[1], buf[2], true)
                               or colorsM.joinARGB(255, buf[0], buf[1], buf[2], true)

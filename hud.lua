@@ -1,10 +1,15 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.41")
+script_version("1.4.42")
 script_author("akacross")
 script_url("https://akacross.net/")
 
 local changelog = {
+    ["1.4.42"] = {
+        "Fixed every colour picker in the settings menu drawing twice - a second swatch sat under the first, on its own line, on every row that had one",
+        "Health now reads correctly on both servers. Both run you on a large internal HP figure - five million on Horizon, three million on Paraiso - and what you are meant to see is the part on top of it, out of 100. That is per server now, so the same number is no longer read as two different amounts of health",
+        "The old health handling was a list of figures subtracted in whatever order the list happened to come out in, which could leave you reading two million HP. It had been switched off rather than fixed; it is gone",
+    },
     ["1.4.41"] = {
         "Horizon works now. The overrides were never running there at all: the shared server-detection library defaults to the Horizon profile, so detecting Horizon looked to it like nothing had changed and the code that switches the overrides on was never called. It worked on Paraiso for the same reason - Paraiso is not the default",
         "That also means most of the Horizon values were fine. Three were not, and are fixed from a capture off the live server: the turf owner label (drawn at a text size of zero, so it was being skipped), the HP bar (it was being looked for at Paraiso's coordinates), and the three stacked HP bar pieces, two of which sit at exactly the same spot and are now told apart properly",
@@ -821,7 +826,6 @@ local hud_defaultSettings = {
 
     toggle = true,
     defaultHud = false,
-    serverHp = {3000000, 5000000, 8000000},
 
     --[[
         Corner rounding for the bars, in pixels.
@@ -987,7 +991,6 @@ do
     ]]
     local function clearHudLists(t, raw)
         if raw:find('"anchors"', 1, true) then t.anchors = {} end
-        if raw:find('"serverHp"', 1, true) then t.serverHp = {} end
     end
 
     local function report(msg) print('[hud] ' .. tostring(msg)) end
@@ -1943,6 +1946,9 @@ local SERVERS = {
         ]]
         hpBarShow  = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, true) end,
         hpBarSweep = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, true) end,
+        -- Horizon runs a 5,000,000 pool; 100 is what is left on top of it.
+        hpPool = 5000000,
+        hpMax  = 100,
     },
     -- Re-derived in 1.4.37 against the live server, and confirmed working.
     prp = {
@@ -1974,6 +1980,9 @@ local SERVERS = {
         --- after the server lays them out.
         hpBarShow  = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, false) end,
         hpBarSweep = function(id, x, y) return hpBarByPos(id, x, y, 610, 68, 608, 70, false) end,
+        -- Paraiso runs a 3,000,000 pool, same 100 on top.
+        hpPool = 3000000,
+        hpMax  = 100,
     },
 }
 
@@ -3428,14 +3437,57 @@ local function updateBadgeTextAndColor(color)
     return updateValue(miscValues, 11, nil)
 end
 
+--[[
+    THE SERVER'S HEALTH POOL.
+
+    Both servers run the player on a huge internal HP figure so damage has
+    finer granularity than 100 steps, and what you are meant to SEE is the
+    remainder sitting on top of it. Horizon's pool is 5,000,000 and Paraiso's
+    is 3,000,000; on both, the part that means anything tops out at 100 - which
+    is already what `hud.elements.health.max` is.
+
+    So `sampGetPlayerHealth` returning 3000050 on Paraiso is 50 HP, and the
+    same 3000050 on Horizon is not - which is exactly why the pool is per
+    server, read from the profile akacross.rp selected, rather than guessed at.
+
+    THE OLD VERSION GUESSED, AND THE GUESS WAS ORDER-DEPENDENT. It was a flat
+    config list, `serverHp = {3000000, 5000000, 8000000}`, subtracted like
+    this:
+
+        for _, v in pairs(hud.serverHp) do
+            if hp >= v then hp = hp - v end
+        end
+
+    `pairs` has no defined order, so on Horizon a run that reached 3,000,000
+    first turned 5,000,050 into 2,000,050 and stopped - a plausible-looking
+    number, wrong by two million, different between launches. It had been
+    commented out rather than fixed. The list is gone from the config with it.
+
+    Anything below the pool is passed through untouched: that is a server not
+    using one, or a value read before the pool has been applied, and
+    subtracting from it would turn a real 50 into a negative.
+]]
+local function serverHealth(hp)
+    local s = srv()
+    if not s or not s.hpPool then return hp end
+    if hp < s.hpPool then return hp end
+    local shown = hp - s.hpPool
+    -- Clamped, because the bar divides by `max` and a value above it would
+    -- render as an over-full bar rather than a full one.
+    if shown > s.hpMax then shown = s.hpMax end
+    return shown
+end
+
 local function updatePlayerInfo(id, handle, isSpec)
     local hp = sampGetPlayerHealth(id)
+    --[[
+        NOT while spectating. The pool is on your own health; another player's
+        arrives already reduced through the sync, so subtracting again would
+        read every spectated player as 0. That gate predates this change and
+        is kept.
+    ]]
     if not isSpec then
-        for _, v in pairs(hud.serverHp) do
-            if hp >= v then
-                hp = hp - v
-            end
-        end
+        hp = serverHealth(hp)
     end
 
     local updated = false

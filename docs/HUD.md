@@ -355,6 +355,44 @@ Paraiso that both resized the readout and took the slot out of
 `sig.textW`/`sig.textH`, which is what the sweep matches on, so the row stopped
 responding until the server redrew it. It reads `SERVERS[srvId].textSize` now.
 
+### The health pool
+
+Both servers run the player on a large internal HP figure so damage has finer
+granularity than 100 steps, and what is meant to be *shown* is the remainder on
+top of it. The pool is per server; the visible maximum is 100 on both, which is
+already what `hud.elements.health.max` holds.
+
+| | pool | shown |
+|---|---:|---:|
+| Horizon | 5,000,000 | 0-100 |
+| Paraiso | 3,000,000 | 0-100 |
+
+So `sampGetPlayerHealth` returning `3000050` is 50 HP on Paraiso and something
+else entirely on Horizon - which is exactly why it lives in the profile rather
+than in a shared list.
+
+It **was** a shared list. `serverHp = {3000000, 5000000, 8000000}` in the
+config, subtracted like this:
+
+```lua
+for _, v in pairs(hud.serverHp) do
+    if hp >= v then hp = hp - v end
+end
+```
+
+`pairs` has no defined order, so on Horizon a run that reached 3,000,000 first
+turned `5000050` into `2000050` and stopped - a plausible-looking number, wrong
+by two million, and different between launches. It had been commented out
+rather than fixed. The list is gone from the config with it, and
+`pruneUnknown` drops the key from existing files.
+
+A value below the pool is passed through untouched: that is a server not using
+one, or a read taken before the pool is applied, and subtracting would turn a
+real 50 into a negative. The result is clamped to the maximum, because the bar
+divides by it. Spectated players are exempt - their health arrives already
+reduced through the sync, so subtracting again would read every one of them
+as 0.
+
 ---
 
 ## Self-heal
