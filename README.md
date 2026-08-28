@@ -35,10 +35,8 @@ the same size either way.
 
 ## The server's own textdraws
 
-**Paraiso** is supported and works. **Horizon** is recognised and has a profile,
-but its values are stale and currently match nothing the server draws - the
-mechanism is in place, the numbers are not. Running `/hud td` on Horizon prints
-what is needed to finish it.
+Two servers are supported - **Horizon** and **Paraiso** - and the right one is
+picked from the server you join.
 
 Each draws seven things of its own that this can reposition, recolour or hide:
 the turf name, the turf owner label, the wristwatch, the logo, the HP bar, and

@@ -414,6 +414,16 @@ Each step verifiable in-game before the next, per the working rules.
    1.4.37 (see below), and `rp` in 1.4.39. What still stands is `downloads`
    and `claims`, for the reasons above.
 
+   **`rp` 0.2.2 fires on the defaulted->known transition.** `state.profile`
+   is seeded with `profiles.hrp` so accessors have something to read before
+   detection, which meant detecting Horizon handed `setProfile` the table it
+   already held, `changed` was false, and `onProfile` never fired. Any mod
+   driven purely by that listener was live on Paraiso and inert on Horizon;
+   `wanted` and `vstorage` escaped only because they also select at load and
+   treat `onProfile` as a correction. hud did not, and shipped a Horizon
+   profile that never ran (1.4.39-1.4.40). Going from defaulted to KNOWN is a
+   real event and is reported as one, `wasKnown` keeping it to a single fire.
+
    **`rp` (1.4.39) is the one taken for an answer rather than for code.** hud
    needs "which server is this" because its server-textdraw overrides are
    matched by letter-size signatures that differ per server, and the one signal

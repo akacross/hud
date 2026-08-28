@@ -196,11 +196,9 @@ repositions, recolours or hides: the turf name, the turf-owner label, the
 wristwatch, the logo, the three-part HP bar, the HP readout and the armour
 readout.
 
-> **Status: Paraiso works. Horizon does not, yet.** The `hrp` signatures below
-> are the ones recovered from this file's history and they match nothing
-> Horizon draws today - see *Signatures cannot be recovered, only captured*.
-> The mechanism is right; that one table is not. `/hud td` is how it gets
-> fixed.
+> **Status (1.4.41): both work.** Horizon's overrides were never *running* -
+> see *The bug underneath* below - and three of its signatures were wrong on
+> top of that. Both are fixed from a live `/hud td` capture.
 
 ### Why it is a table and not two copies
 
@@ -232,24 +230,55 @@ what is matched - which is also why they are written to full printed precision
 rather than rounded. `hud_test.lua` asserts they still stringify to what the
 script matches, so a LuaJIT formatting change cannot make them quietly stop.
 
-### Signatures cannot be recovered, only captured
+### The bug underneath (1.4.41)
 
-This is the lesson 1.4.39 shipped and 1.4.40 corrected.
+Before any of the signatures mattered, **the overrides were not running on
+Horizon at all**. The dump said so on its second line:
 
-The Horizon table above was restored from this file's own git history, where it
-had sat **untouched from the first commit (2025-08-01) to the last one that
-carried it (2026-08-23)**. That it existed, compiled and read plausibly said
-nothing about whether it matched, and it does not: Horizon changed its HUD at
-some point in that year, nobody re-derived the values, and the author had moved
-to Paraiso by then so nothing surfaced it.
+```
+server:  Horizon Roleplay (hrp)
+profile: no SERVERS entry - overrides inert
+```
 
-There was evidence in the repository the whole time. `hud_test.lua` carries a
-comment saying its old fixture "matched nothing" and that the signatures were
-re-derived in 1.4.37 - that note is about the Paraiso values being fixed, and
-by the same token about the Horizon ones never having been.
+`akacross.rp` seeds `state.profile` with `profiles.hrp` so that every accessor
+has something to read before detection happens. So detecting Horizon handed
+`setProfile` **the table it already held**, its `changed` test was false,
+`fireProfile()` was skipped, and the `onProfile` listener that sets `srvKnown`
+never ran. Paraiso worked for exactly one reason: it is not the default.
+
+This is a trap for any consumer driven purely by `onProfile`. `wanted` and
+`vstorage` escaped it only because they also select a source at load and treat
+`onProfile` as a correction. **rp 0.2.2** treats defaulted-to-known as the
+transition it is and fires once on it, `wasKnown` keeping it to once - which
+fixes every consumer at once. hud additionally adopts whatever `attach()`
+returns, with `adoptProfile` made idempotent, so an install carrying an older
+`rp` cannot end up inert again.
+
+### Signatures still cannot be recovered, only captured
+
+Three of Horizon's *were* genuinely wrong, and no amount of reading old code
+would have said which:
+
+| row | what was wrong |
+|---|---|
+| turf owner | Horizon draws it at **letter size 0 / 0**, so the shared size gate rejected it before the text test |
+| HP bar | swept for `610/68` and `608/70` - **Paraiso's** laid-out positions, copied across in the 1.4.37 rename |
+| bar pieces | two of the three sit at **exactly** `548 / 68.8`; position cannot separate them |
+
+The owner label is matched by its text now and the turf *name* by letter size,
+which is correct on both servers since Paraiso's label carries that text too.
+The third bar draw is identified by the pool split - SA-MP ids `0..2047` are
+global textdraws and `2048..2303` per-player, and the fill is the per-player
+one because it is what changes with your health.
+
+The rest of the Horizon table was right all along, which is the point: a
+profile that never runs looks exactly like a profile with wrong numbers.
 
 Paraiso's work because they were derived **against the live server** in 1.4.37.
-That is the only way these are ever obtained.
+That is the only way these are ever obtained. `hud_test.lua` now carries the
+Horizon capture verbatim as a fixture - the one assertion in that file that can
+say the profile is *right* rather than merely self-consistent, since every
+other server assertion builds its pool from the profile.
 
 So a profile carries a `verified` flag, the entry says on connect when a
 server's signatures are unverified rather than reporting overrides as active
@@ -266,9 +295,9 @@ that says whether a profile is real. The full dump goes to `moonloader.log`.
 The read-only count comes from `srvApplySlot(id, 'probe')`, the same matcher the
 overrides use, so the diagnostic cannot drift from the thing it diagnoses.
 
-The unverified table is kept rather than deleted: it costs nothing, because
-every override sits behind a signature test that fails, so Horizon currently
-gets exactly what an unknown server gets.
+Both profiles are `verified = true` as of 1.4.41. The wristwatch is the single
+row still taken on trust - it is not in the pool unless the player is wearing
+one, so it was not in the capture, and the table says so.
 
 ### Which server is live
 

@@ -1,12 +1,17 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.40")
+script_version("1.4.41")
 script_author("akacross")
 script_url("https://akacross.net/")
 
 local changelog = {
+    ["1.4.41"] = {
+        "Horizon works now. The overrides were never running there at all: the shared server-detection library defaults to the Horizon profile, so detecting Horizon looked to it like nothing had changed and the code that switches the overrides on was never called. It worked on Paraiso for the same reason - Paraiso is not the default",
+        "That also means most of the Horizon values were fine. Three were not, and are fixed from a capture off the live server: the turf owner label (drawn at a text size of zero, so it was being skipped), the HP bar (it was being looked for at Paraiso's coordinates), and the three stacked HP bar pieces, two of which sit at exactly the same spot and are now told apart properly",
+        "The wristwatch is the one row still unconfirmed - it is not on screen unless you are wearing one, so it was not in the capture",
+    },
     ["1.4.40"] = {
-        "Correction to 1.4.39: the Horizon support added there does not work. The values it used were recovered from this script's own history, where they had not been touched in a year, and they match nothing Horizon draws today. Paraiso is unaffected and still works",
+        "Correction to 1.4.39: the Horizon support added there does not work. Paraiso is unaffected and still works. (1.4.41 fixed it - the cause turned out to be the detection library, not the values.)",
         "Added /hud td, which dumps every textdraw the server is drawing in the exact form the script matches on. Run it on a server whose overrides do nothing and the output is what is needed to make them work",
         "The script now says on connect when a server's signatures are unverified, instead of reporting the overrides as active and doing nothing",
     },
@@ -1434,12 +1439,37 @@ end
 local DETECT_RETRY = 1.0
 local lastDetect = 0
 
+--[[
+    Forward declaration. adoptProfile needs the SERVERS table, which is
+    declared with the textdraw overrides ~500 lines below; detectServer is
+    called from main(), which is defined just under this. Without the
+    declaration the call below would resolve as a nil GLOBAL - which is the
+    same shape of mistake as the one this whole change is fixing, so it is
+    written out rather than left to be noticed.
+]]
+local adoptProfile
+
 local function detectServer()
     if not (rpM and rpM.attach and rpM.detected) or rpM.detected() then return end
     local now = os.clock()
     if (now - lastDetect) < DETECT_RETRY then return end
     lastDetect = now
-    rpM.attach()
+
+    --[[
+        ADOPT WHAT attach() RETURNS, rather than trusting the listener alone.
+
+        rp 0.2.2 fixed the case this belts-and-braces against: its default
+        profile is hrp, so on Horizon setProfile received the table it already
+        held, `changed` was false, and onProfile never fired. Everything here
+        stayed inert on one server and worked on the other.
+
+        rp is a file that can be older than this script - the self-heal
+        installs it, but an install can be mid-repair - so the entry does not
+        depend on that fix having landed. adoptProfile is idempotent, so the
+        two paths cannot fight.
+    ]]
+    local profile = rpM.attach()
+    if profile then adoptProfile(profile) end
 end
 
 function main()
@@ -1834,27 +1864,57 @@ end
     is what is matched - which is also why they are written out to their full
     printed precision rather than rounded.
 ]]
+--[[
+    Which of the three stacked bar draws this is, or nil. `floor` first: the
+    server sends these on fractional pixels (546 / 66.699996948242).
+
+    THE THIRD ONE IS THE PROBLEM. Two of the three sit at the SAME position on
+    Horizon - 548 / 68.8 for both - so position alone cannot separate them.
+    What does is the pool split: SA-MP's ids 0..2047 are global textdraws and
+    2048..2303 are per-player ones, and the bar's fill is the per-player one
+    because it is the one that changes with your health. Hence the id.
+
+    Paraiso lays its three out at distinct positions and is matched the way it
+    always was.
+]]
+local function hpBarByPos(id, posX, posY, x1, y1, x2, y2, splitById)
+    local fx, fy = math.floor(posX), math.floor(posY)
+    if fx == x1 and fy == y1 then return 1 end
+    if splitById then
+        if fx == x2 and fy == y2 then return id >= 2048 and 3 or 2 end
+        return nil
+    end
+    if fx == x2 and fy == y2 then return 2 end
+    if fx <= x2 and fy == y2 then return 3 end
+    return nil
+end
+
 local SERVERS = {
     --[[
-        UNVERIFIED. These signatures come from this file's own history, where
-        they sat untouched from the first commit (2025-08-01) to the last one
-        that carried them (2026-08-23) - and they match NOTHING on Horizon
-        today. Reported from the game, 2026-08-28.
+        CAPTURED FROM THE LIVE SERVER, 2026-08-28, via `/hud td`.
 
-        They are kept rather than deleted because they are a starting point and
-        a record of what was tried, and because a profile that matches nothing
-        costs nothing: every override is behind a signature test that fails, so
-        Horizon currently gets the same treatment as any unknown server.
+        Most of what was here before was right. The reason none of it worked
+        was not the signatures at all - it was that akacross.rp's default
+        profile IS hrp, so detecting Horizon handed back the same table, the
+        `changed` test in setProfile was false, and the listener that turns
+        these on never ran. rp 0.2.2 fires on the defaulted->known transition
+        too. Three rows were genuinely wrong as well, and are fixed below.
 
-        Replace them from `/hud td` run on Horizon. The letter w / h column of
-        that dump is exactly what `sig.*` holds, as the printed strings.
+        Confirmed against the dump: the turf name (id 2052), the turf owner
+        (id 6), the logo (id 7), the HP and armour readouts (ids 2053/2054)
+        and all three HP bar draws (ids 0, 1, 2050).
+
+        NOT confirmed: the wristwatch. It is not in the pool unless the player
+        is wearing one, so it keeps its historical signature and is the single
+        row here still taken on trust.
     ]]
     hrp = {
         id = 'hrp', cfg = 'hrp', label = 'Horizon',
-        verified = false,
+        verified = true,
         logoText = 'hzgaming.net',
         sig = {
             turfW = "0.23999999463558", turfH = "1.2000000476837",
+            -- unconfirmed: no wristwatch in the capture
             wwW   = "0.5",              wwH   = "2",
             logoW = "0.3199990093708",  logoH = "1.3999999761581",
             textW = "0.25999900698662", textH = "1.2000000476837",
@@ -1866,13 +1926,23 @@ local SERVERS = {
         textSize = {0.25999900698662, 1.2000000476837},
         --- Horizon sends the turf name on its own.
         turfText = function(text) return text end,
-        --- Whole-pixel positions, so a plain == is enough.
+        --- Whole-pixel positions, so a plain == is enough. 611 is what the
+        --- capture shows; 577 is kept because older captures had it there and
+        --- an extra accepted x costs nothing - the y is what picks the role.
         hpArmorRole = function(posX, posY)
             if posX ~= 577 and posX ~= 611 then return nil end
             if posY == 65 then return 'hpText' end
             if posY == 43 then return 'armorText' end
             return nil
         end,
+        --[[
+            546/66 and 548/68 for both paths. The old profile swept for
+            610/68 and 608/70 - Paraiso's laid-out positions, copied across in
+            the 1.4.37 rename and never true here. The live pool puts these at
+            546 / 66.699996948242 and 548 / 68.800003051758.
+        ]]
+        hpBarShow  = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, true) end,
+        hpBarSweep = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, true) end,
     },
     -- Re-derived in 1.4.37 against the live server, and confirmed working.
     prp = {
@@ -1900,6 +1970,10 @@ local SERVERS = {
             if y == "43.166641235352" then return 'armorText' end
             return nil
         end,
+        --- Distinct positions for the three, and different ones before and
+        --- after the server lays them out.
+        hpBarShow  = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, false) end,
+        hpBarSweep = function(id, x, y) return hpBarByPos(id, x, y, 610, 68, 608, 70, false) end,
     },
 }
 
@@ -1943,7 +2017,16 @@ end
     The slot cache is dropped either way: it holds slots that matched the
     PREVIOUS profile's signatures, which mean nothing under a new one.
 ]]
-local function adoptProfile(profile)
+local adoptedId = nil
+
+--- Assigned, not declared: the `local` is forward-declared above detectServer.
+function adoptProfile(profile)
+    -- Idempotent: rp 0.2.2 fires on first detection AND detectServer adopts
+    -- what attach() hands back, so this can be reached twice for one server.
+    -- Re-adopting would throw away a warm slot cache for nothing.
+    if profile and adoptedId == profile.id then return end
+    adoptedId = profile and profile.id or nil
+
     local known = profile and SERVERS[profile.id] ~= nil
     srvId = known and profile.id or srvId
     srvKnown = known
@@ -1984,15 +2067,25 @@ if rpM and rpM.onProfile then
 end
 
 -- Handle TextDraws
+--[[
+    THE OWNER LABEL IS MATCHED BY ITS TEXT, THE NAME BY ITS LETTER SIZE.
+
+    They used to share one letter-size gate, with the text only choosing
+    between them. That is wrong on Horizon, where the owner label is drawn at
+    letter size 0 / 0 (capture id 6) and so never reached the text test at all.
+
+    "TURF OWNER:" is a distinctive enough string to match on alone, and doing
+    so is correct on both servers - Paraiso's owner draw carries that text too.
+]]
 local function handleTurfTextDraw(id, data)
     local s, cfg = srv(), srvCfg()
     if not s then return false, data end
     local sig = s.sig
-    if tostring(data.letterWidth) ~= sig.turfW or tostring(data.letterHeight) ~= sig.turfH then
-        return false, data
-    end
 
     if data.text ~= sig.turfOwner then
+        if tostring(data.letterWidth) ~= sig.turfW or tostring(data.letterHeight) ~= sig.turfH then
+            return false, data
+        end
         setGxtEntry("turfText", s.turfText(data.text))
         if cfg.turf.enabled then
             data.position.x = cfg.turf.x
@@ -2081,23 +2174,15 @@ local TD_MAX = (textdrawM and textdrawM.MAX_ID) or 2303
 ]]
 local srvHpBarText = {'', '', ''}
 
---- Which of the three stacked bar draws this is, by position, or nil.
---- `floor` first: the server sends these on fractional pixels.
-local function hpBarIndex(posX, posY, x1, y1, x2, y2)
-    local fx, fy = math.floor(posX), math.floor(posY)
-    if fx == x1 and fy == y1 then return 1 end
-    if fx == x2 and fy == y2 then return 2 end
-    if fx <= x2 and fy == y2 then return 3 end
-    return nil
-end
+
 
 local function handleHPBarTextDraw(id, data)
-    local cfg = srvCfg()
-    if not cfg then return false, data end
+    local s, cfg = srv(), srvCfg()
+    if not s then return false, data end
 
-    -- The RPC carries the pre-placement positions, which are not the ones the
-    -- pool sweep sees after the server has laid the bar out.
-    local bar = hpBarIndex(data.position.x, data.position.y, 546, 66, 548, 68)
+    -- The RPC carries the pre-placement positions, which on Paraiso are not
+    -- the ones the pool sweep sees after the server has laid the bar out.
+    local bar = s.hpBarShow(id, data.position.x, data.position.y)
     if not bar then return false, data end
 
     if cfg.hpBar.enabled then
@@ -3739,18 +3824,19 @@ local function srvApplySlot(slot, only)
     local text = sampTextdrawGetString(slot)
     local matched = false
 
-    if letW == sig.turfW and letH == sig.turfH then
-        if text ~= sig.turfOwner then
-            matched = true
-            if only == nil or only == 0 then
-                setPosition(slot, cfg.turf)
-            end
-        else
-            matched = true
-            if only == nil or only == 1 then
-                setStringAndColor(slot, text, letSizeX, letSizeY, cfg.turfOwner.color)
-                setPosition(slot, cfg.turfOwner)
-            end
+    -- The owner label by TEXT, the turf name by letter size. Horizon draws the
+    -- label at letter size 0 / 0, so a shared size gate loses it - see the
+    -- note on handleTurfTextDraw.
+    if text == sig.turfOwner then
+        matched = true
+        if only == nil or only == 1 then
+            setStringAndColor(slot, text, letSizeX, letSizeY, cfg.turfOwner.color)
+            setPosition(slot, cfg.turfOwner)
+        end
+    elseif letW == sig.turfW and letH == sig.turfH then
+        matched = true
+        if only == nil or only == 0 then
+            setPosition(slot, cfg.turf)
         end
     end
 
@@ -3773,9 +3859,10 @@ local function srvApplySlot(slot, only)
     end
 
     -- The HP bar is matched by POSITION, not letter size, and it is three
-    -- separate draws stacked on each other. These are the laid-out positions,
-    -- which are not the ones the ShowTextDraw RPC carries.
-    local bar = hpBarIndex(posX, posY, 610, 68, 608, 70)
+    -- separate draws stacked on each other. These are the laid-out positions;
+    -- on Paraiso they differ from the ones the ShowTextDraw RPC carries, on
+    -- Horizon they do not.
+    local bar = s.hpBarSweep(slot, posX, posY)
     if bar then
         matched = true
         if only == nil or only == 4 then
