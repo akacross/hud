@@ -411,8 +411,29 @@ Each step verifiable in-game before the next, per the working rules.
 
    *Most of that list has since been taken:* `style`, `window`, `keybinds`,
    `interface`, `functions`, `player` and `updater` in 1.4.38, `config` in
-   1.4.37 (see below), and `rp` in 1.4.39. What still stands is `downloads`
-   and `claims`, for the reasons above.
+   1.4.37 (see below), `rp` in 1.4.39, and **`claims` in 1.4.43**. Only
+   `downloads` still stands, for the reason above.
+
+   **`claims` came off the list once the question it was waiting on was
+   answered.** The objection was that a `badge.render` claim "would correctly
+   stop hud's Badge row drawing whenever badge.lua is loaded - but that
+   silently removes a row the user configured, so it wants asking about rather
+   than assuming". Asked and answered: hud claims it at priority 10, badge.lua
+   at the default, so hud wins where both are loaded. The silent-removal
+   objection is handled rather than accepted - hud claims it **only while the
+   Badge row is enabled**, so turning the row off releases the badge to the
+   dedicated mod instead of holding it down with nothing drawing.
+
+   **`badges` (0.1.0) is the colour -> faction map, per server.** Three
+   scripts drew this badge from the same fact and each carried its own table:
+   badge.lua two (one per server), hud NINE SIGNED 32-BIT INTS (`-14269954` is
+   0xFF2641FE is clr_TEAM_BLUE_COLOR is Horizon's LSPD) that were Horizon-only
+   and missing PB/MW/Prisoner, and autobind a third as factionData +
+   extraBadges. Nobody could check one against another by reading it. Keyed
+   0xRRGGBB, looked up by rp profile id, and `lookup` on an unknown profile
+   returns nil rather than falling back - the two servers disagree about what a
+   colour means (Horizon's LSPD is 0x2641FE, Paraiso's 0x2B60DE), so a guess
+   draws a confident wrong faction rather than failing visibly.
 
    **`rp` 0.2.2 fires on the defaulted->known transition.** `state.profile`
    is seeded with `profiles.hrp` so accessors have something to read before

@@ -1,10 +1,16 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.42")
+script_version("1.4.43")
 script_author("akacross")
 script_url("https://akacross.net/")
 
 local changelog = {
+    ["1.4.43"] = {
+        "The faction badge is no longer drawn twice. If you run the separate badge mod as well, both used to draw one on top of the other; they agree on one owner now, and this HUD takes it. Unloading this script hands it straight back",
+        "That only applies while the Badge row is switched on. Turn it off and the badge mod takes over, instead of being silently held down by a row that is not drawing",
+        "The badge now knows both servers. It only ever had Horizon's colours - on Paraiso it either showed nothing or, worse, the wrong faction. Paraiso's set is in, including NOOSE, and Horizon gained PB, MW and Prisoner, which it had been missing",
+        "On a server that is neither, no badge is shown rather than a guess: the two disagree about what a colour means, so guessing draws a confident wrong faction",
+    },
     ["1.4.42"] = {
         "Fixed every colour picker in the settings menu drawing twice - a second swatch sat under the first, on its own line, on every row that had one",
         "Health now reads correctly on both servers. Both run you on a large internal HP figure - five million on Horizon, three million on Paraiso - and what you are meant to see is the part on top of it, out of 100. That is per server now, so the same number is no longer read as two different amounts of health",
@@ -262,6 +268,20 @@ local DEPENDENCIES = {
         wanted and vstorage already act on.
     ]]
     {name = 'akacross.rp',          var = 'rpM'},
+    --[[
+        The colour -> faction badge map, per server. This script carried its
+        own copy as nine signed 32-bit ints - Horizon only, and missing PB, MW
+        and Prisoner - while badge.lua carried two tables and autobind a third.
+        One copy now; see lib/akacross/badges.lua.
+    ]]
+    {name = 'akacross.badges',      var = 'badgesM'},
+    --[[
+        Cross-script ownership of the badge. OPTIONAL: a missing claims.lua
+        must never stop the HUD loading, and a mod that cannot coordinate has
+        to still work alone - claims resolves everything to owned in that case,
+        which is the right answer for the only script running.
+    ]]
+    {name = 'akacross.claims',      var = 'claimsM', required = false},
     -- The version check and the staged self-update, which hud and reports had
     -- each grown a subtly different copy of.
     {name = 'akacross.updater',     var = 'updaterM'},
@@ -309,6 +329,7 @@ local DEPENDENCIES = {
 ]]
 local LIB_URL = ("https://gitlab.com/akacross/%s/-/raw/main/lib/"):format(scriptName)
 local OWN_FILES = {
+    'akacross/badges.lua', 'akacross/claims.lua',
     'akacross/colors.lua', 'akacross/config.lua', 'akacross/cursor.lua',
     'akacross/deps.lua', 'akacross/draw.lua', 'akacross/draw_imgui.lua',
     'akacross/fonts.lua', 'akacross/functions.lua', 'akacross/imgui_funcs.lua',
@@ -1265,10 +1286,9 @@ local assets = {
     weapTextures = nil,
     -- Vehicles whose health tops out at 2500 rather than 1000.
     maxVehHPIds = {427, 528, 601},
-    badgeNames = {
-        {-1, 'No Badge'}, {-14269954, 'LSPD'}, {-7500289, 'FBI'}, {-14911565, 'ARES'}, {-4276546, 'GOV'}, {-3368653, 'SASD'}, 
-        {-32126, 'LSFMD'}, {-16475023, 'SANEWS'}, {-7684107, 'DD'}
-    }
+    -- badgeNames lived here as nine signed ARGB ints. akacross.badges owns the
+    -- map now, per server, and carries the three Horizon entries this list
+    -- never had (PB, MW, Prisoner) plus the whole Paraiso set.
 }
 
 local cachedWeaponTextures = {}
@@ -1452,6 +1472,10 @@ local lastDetect = 0
 ]]
 local adoptProfile
 
+--- Forward-declared for the same reason: it is defined with the claim wiring,
+--- below the SERVERS table, and main() is right under this.
+local reconcileBadgeClaim
+
 local function detectServer()
     if not (rpM and rpM.attach and rpM.detected) or rpM.detected() then return end
     local now = os.clock()
@@ -1535,6 +1559,7 @@ function main()
         resumeUpdateThread()
         pollKeybinds()
         detectServer()
+        reconcileBadgeClaim()
     end
 end
 
@@ -1670,7 +1695,39 @@ end
     relevant"; the settings window forces everything visible so it can be
     placed.
 ]]
+--[[
+    THE BADGE CLAIM.
+
+    Three scripts here draw a faction badge off the player's colour: this one,
+    the dedicated `badge` mod, and autobind's FactionBadge element. Loading two
+    of them drew two badges, because none of them asked.
+
+    They arbitrate through akacross.claims now. hud takes `badge.render` at a
+    HIGHER PRIORITY than the default, so where both are loaded this one draws
+    and badge.lua stands down - which is the order asked for, and a one-line
+    change here to reverse.
+
+    IT IS CLAIMED ONLY WHILE THE ROW IS ACTUALLY ON. Holding the claim with the
+    Badge row switched off would silently disable badge.lua for someone who had
+    turned this one off on purpose, which is worse than drawing twice. See
+    reconcileBadgeClaim.
+]]
+local BADGE_CLAIM = 'badge.render'
+
+--- Do we own the badge? True when claims is absent: a script that cannot
+--- coordinate has to still work alone.
+local function ownsBadge()
+    if not claimsM then return true end
+    return claimsM.owns(BADGE_CLAIM)
+end
+
 local VISIBLE = {
+    --[[
+        Not ours to draw when another script owns it - but still drawn while
+        the settings window is open, because otherwise the row cannot be
+        positioned by someone who wants it ready for when it is theirs again.
+    ]]
+    badge   = function(cfg) return menu.settings[0] or ownsBadge() end,
     armor   = function(cfg) return (armorValues[1] or 0) > 0 or cfg.stayOn end,
     sprint  = function(cfg)
         return (playerM.isSprinting() and not isCharInAnyCar(ped)) or cfg.stayOn or menu.settings[0]
@@ -2071,6 +2128,54 @@ if rpM and rpM.setup then
     rpM.setup{script = scriptName, claims = false, log = function(msg) print('[HUD] ' .. tostring(msg)) end}
 end
 
+--[[
+    THE BADGE CLAIM, set up and then kept in step with the row's toggle.
+
+    priority 10 is the whole of "hud wins": claims resolves highest priority
+    first, and badge.lua claims at the default 0. Nothing supersedes anything -
+    hud does not replace the badge mod, it just outranks it for this one
+    resource, and the mod keeps its window, its fonts and its settings.
+
+    refresh() is what makes a badge.lua loaded or unloaded mid-session take
+    effect: ownership is cached per claim, and the registry is only re-read
+    after a refresh. It is throttled rather than per frame because it reads a
+    file.
+]]
+local BADGE_CLAIM_PRIORITY = 10
+local CLAIM_REFRESH = 2.0
+local lastClaimRefresh = -math.huge
+local badgeClaimed = false
+
+if claimsM and claimsM.setup then
+    claimsM.setup{script = scriptName, priority = BADGE_CLAIM_PRIORITY}
+end
+
+--[[
+    Claim the badge while the row is on, release it while it is off.
+
+    The row being ENABLED is the honest signal of "this script intends to draw
+    a badge". Claiming unconditionally at load would take the badge away from
+    badge.lua for a user who had switched hud's row off, and they would have no
+    way to tell why the other mod had gone quiet.
+]]
+function reconcileBadgeClaim(force)
+    if not (claimsM and claimsM.claim) then return end
+    local now = os.clock()
+    if not force and (now - lastClaimRefresh) < CLAIM_REFRESH then return end
+    lastClaimRefresh = now
+    claimsM.refresh()
+
+    local part = hud.elements and hud.elements.badge and hud.elements.badge.text
+    local want = part and part.enabled or false
+    if want == badgeClaimed then return end
+    badgeClaimed = want
+    if want then
+        claimsM.claim(BADGE_CLAIM)
+    else
+        claimsM.release(BADGE_CLAIM)
+    end
+end
+
 if rpM and rpM.onProfile then
     rpM.onProfile(adoptProfile)
 end
@@ -2290,6 +2395,9 @@ function onScriptTerminate(scr, quitGame)
         pcall(Config.saveHud)
     end
     pcall(Config.saveSettings)
+    -- Hand the badge back rather than leaving a dead entry in the registry for
+    -- the next script to resolve against.
+    if claimsM and claimsM.shutdown then pcall(claimsM.shutdown) end
 end
 
 -- =========================================================================
@@ -3419,22 +3527,41 @@ local function updateTextDrawColors()
     return true
 end
 
+--[[
+    THE FACTION BADGE, from the player's own colour.
+
+    Two things changed here in 1.4.43. The map is akacross.badges - one copy
+    for this script, badge.lua and autobind, keyed 0xRRGGBB - and it is
+    selected by the SERVER, because the two disagree about what a colour
+    means: 0x2B60DE is LSPD on Paraiso and nothing at all on Horizon, and
+    Horizon's LSFMD (0xFF8282) is not Paraiso's (0xFF778E).
+
+    So an unknown server draws NO badge rather than Horizon's answer. A wrong
+    guess here does not fail visibly - it puts a confident, wrong faction over
+    the player's own HUD - which is the one outcome worth ruling out.
+
+    The element's colour is set from the MATCHED entry rather than from the raw
+    player colour, so the text is drawn in the faction's canonical shade even
+    when the server sends it with an alpha byte or a rounded value.
+]]
 local function updateBadgeTextAndColor(color)
-    -- akacross.colors returns {r =, g =, b =}, not a 1..3 array.
-    local rgb = colorsM.convertColor(color, false, false, false)
-    local argbColor = colorsM.joinARGB(255, rgb.r, rgb.g, rgb.b, false)
-    
-    for _, v in pairs(assets.badgeNames) do
-        if argbColor == v[1] then
-            if hud.elements.badge.text.color ~= v[1] or miscValues[11] ~= v[2] then
-                hud.elements.badge.text.color = v[1]
-                updateValue(miscValues, 11, v[2])
-                return true
-            end
-            return false
-        end
+    local profile = rpM and rpM.profileId and rpM.profileId() or nil
+    local label, rgb = badgesM.lookup(profile, color)
+    if not label then
+        return updateValue(miscValues, 11, nil)
     end
-    return updateValue(miscValues, 11, nil)
+
+    -- The config stores ARGB, the map is RGB. changeAlpha masks and re-ors,
+    -- so it takes a packed colour rather than the three components joinARGB
+    -- wants - and it returns the signed 32-bit form the config already held
+    -- (0xFF2641FE reads back as -14269954, exactly the old literal).
+    local argb = colorsM.changeAlpha(rgb, 255, 'ARGB')
+    if hud.elements.badge.text.color ~= argb or miscValues[11] ~= label then
+        hud.elements.badge.text.color = argb
+        updateValue(miscValues, 11, label)
+        return true
+    end
+    return false
 end
 
 --[[

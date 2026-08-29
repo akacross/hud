@@ -393,6 +393,52 @@ divides by it. Spectated players are exempt - their health arrives already
 reduced through the sync, so subtracting again would read every one of them
 as 0.
 
+## The faction badge (1.4.43)
+
+The Badge row reads the player's own colour and names the faction it belongs
+to. Two things about it changed together.
+
+### The map is shared, and per server
+
+It was nine signed 32-bit ints in `assets.badgeNames` - Horizon only, and
+missing PB, MW and Prisoner. `badge.lua` carried two tables of the same fact
+and autobind a third; they had already drifted.
+[`akacross.badges`](API.md) is the one copy, keyed `0xRRGGBB` and selected by
+`rp.profileId()`.
+
+That matters because the servers **disagree about what a colour means**:
+Horizon's LSPD is `0x2641FE` and Paraiso's is `0x2B60DE`; Horizon's LSFMD is
+`0xFF8282` and Paraiso's `0xFF778E`. A wrong guess does not fail visibly - it
+puts a confident, wrong faction on screen - so an unknown server draws **no**
+badge rather than falling back to either list.
+
+hud gained Paraiso's whole set (including NOOSE) and Horizon's PB, MW and
+Prisoner in the process.
+
+### One script draws it
+
+hud, `badge.lua` and autobind's `FactionBadge` all drew from the same colour,
+and none of them asked. They arbitrate through `akacross.claims` now:
+
+| script | priority | outcome |
+|---|---:|---|
+| hud | 10 | draws where both are loaded |
+| badge.lua | 0 (default) | stands down, keeps its window and settings |
+| autobind `FactionBadge` | *does not claim yet* | still draws alongside |
+
+Nothing supersedes anything - hud does not replace the badge mod, it outranks
+it for this one resource - and unloading hud hands the badge straight back with
+no flag to remember to flip.
+
+**The claim is held only while the Badge row is enabled.** Holding it with the
+row switched off would silently disable `badge.lua` for someone who had turned
+hud's row off on purpose, and they would have no way to tell why the other mod
+had gone quiet. `reconcileBadgeClaim` claims and releases on that toggle, on a
+2 s throttle because resolving reads a file.
+
+The row still draws while the settings window is open even when hud does not
+own it, so it can be positioned for when it does.
+
 ---
 
 ## Self-heal
