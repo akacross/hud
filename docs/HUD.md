@@ -424,11 +424,17 @@ and none of them asked. They arbitrate through `akacross.claims` now:
 |---|---:|---|
 | hud | 10 | draws where both are loaded |
 | badge.lua | 0 (default) | stands down, keeps its window and settings |
-| autobind `FactionBadge` | *does not claim yet* | still draws alongside |
+| autobind `FactionBadge` | -10 | stands down (since autobind b54) |
 
 Nothing supersedes anything - hud does not replace the badge mod, it outranks
 it for this one resource - and unloading hud hands the badge straight back with
 no flag to remember to flip.
+
+autobind's **negative** priority is load bearing rather than decorative: claims
+breaks a priority tie on script name **ascending**, so autobind at the default
+0 would beat `badge` at the default 0 on the letter A - the legacy copy
+silently outranking the dedicated mod. `lib/akacross/test/claims_test.lua` pins
+that trap down explicitly.
 
 **The claim is held only while the Badge row is enabled.** Holding it with the
 row switched off would silently disable `badge.lua` for someone who had turned

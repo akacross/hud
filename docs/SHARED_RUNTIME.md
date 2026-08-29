@@ -424,6 +424,14 @@ Each step verifiable in-game before the next, per the working rules.
    Badge row is enabled**, so turning the row off releases the badge to the
    dedicated mod instead of holding it down with nothing drawing.
 
+   autobind's `FactionBadge` joined in b54 at priority **-10**, completing the
+   order `hud (10) > badge (0) > autobind (-10)`. The negative is load bearing:
+   resolution breaks a priority TIE on script name ASCENDING, so autobind at
+   the default would beat `badge` at the default on the letter A - the copy the
+   other two were extracted from silently outranking the dedicated mod. That is
+   the one non-obvious thing about this module's ordering, and
+   `lib/akacross/test/claims_test.lua` asserts both the trap and the fix.
+
    **`badges` (0.1.0) is the colour -> faction map, per server.** Three
    scripts drew this badge from the same fact and each carried its own table:
    badge.lua two (one per server), hud NINE SIGNED 32-BIT INTS (`-14269954` is
