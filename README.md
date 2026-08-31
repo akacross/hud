@@ -7,7 +7,7 @@ each one positioned, sized, coloured, aligned and given its own font.
 Everything is dragged into place in game. Anchors can be renamed, added and
 removed, and every element hangs off the anchor you give it.
 
-![The hud settings window](media/menu.png)
+![The HUD drawing on the left, its settings window on the right](media/hud.png)
 
 ## Install
 
@@ -50,6 +50,8 @@ on - including from single player.
 On any other server these stay switched off rather than guessing.
 
 ## Configuration
+
+![The settings window, on the Elements tab](media/menu.png)
 
 Configs live in `config/hud/` and you can keep as many as you like, switching
 between them on the Files tab. Each file carries a schema version; one written
