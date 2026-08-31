@@ -7,6 +7,8 @@ each one positioned, sized, coloured, aligned and given its own font.
 Everything is dragged into place in game. Anchors can be renamed, added and
 removed, and every element hangs off the anchor you give it.
 
+![The hud settings window](media/menu.png)
+
 ## Install
 
 Drop the contents of the zip into your `moonloader` folder, keeping the tree.
