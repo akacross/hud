@@ -56,9 +56,9 @@ lib/hud/files.lua          the configuration picker and its six prompts
 
 | File | ~Lines | Owns |
 |---|---|---|
-| `lib/hud/widgets.lua` | ~280 | Scratch and persistent buffers, interned widget ids and labels, `checkbox` / `drag1,2,4` / `colorEdit` / `tooltip` / `help`. Requires only shared modules and takes no injection, so the tabs treat it as a vocabulary. |
-| `lib/hud/settings.lua` | ~640 | The Elements, Anchors, Renderer, Server and Interface tabs, plus the header card. Takes everything the entry owns through `setup(ctx)`. |
-| `lib/hud/files.lua` | ~330 | The Files tab, the throttled directory scan, and the six confirmation prompts as one spec-driven modal. |
+| `lib/hud/widgets.lua` | ~327 | Scratch and persistent buffers, interned widget ids and labels, `checkbox` / `drag1,2,4` / `colorEdit` / `tooltip` / `help`. Requires only shared modules and takes no injection, so the tabs treat it as a vocabulary. |
+| `lib/hud/settings.lua` | ~913 | The Elements, Anchors, Renderer, Server and Interface tabs, plus the header card. Takes everything the entry owns through `setup(ctx)`. |
+| `lib/hud/files.lua` | ~373 | The Files tab, the throttled directory scan, and the six confirmation prompts as one spec-driven modal. |
 
 **No globals.** The tab modules read nothing out of `_G`; the entry hands them
 `hud`, `settings` and every callback in `setup()`. That is the rule the autobind
@@ -123,6 +123,12 @@ rather than the two the overlay mods need.
 ---
 
 ## Keybinds
+
+**Escape closes the top menu** instead of opening GTA's pause screen. Press it
+again and it closes the next one down; it is not taken while chat, a dialog, the
+SAMPFUNCS console or the pause menu is up, and a click-through overlay ignores
+it entirely. This lives in `akacross.window` so every mod behaves the same way -
+see [API.md](API.md#escape-closes-the-menu).
 
 Two, in autobind's shape, edited through `akacross.keybinds`:
 

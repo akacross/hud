@@ -271,7 +271,8 @@ function M.renderModal()
 
         imgui.Text(spec.heading)
         if spec.subject then
-            imgui.TextDisabled(subjectLine(spec.subject(t)))
+            -- printf: subjectLine wraps a FILENAME, so it goes in as an argument
+            imgui.TextDisabled('%s', subjectLine(spec.subject(t)))
         end
         if spec.body then
             imgui.Spacing()
@@ -326,7 +327,9 @@ function M.renderFiles()
     style.section('Configuration file')
     imgui.Text('Editing:')
     imgui.SameLine()
-    imgui.TextDisabled(tostring(settings.JsonFile))
+    -- igTextDisabled is printf and this is a filename out of the config, so
+    -- it goes in as an argument: a '%' in a path is legal on Windows.
+    imgui.TextDisabled('%s', tostring(settings.JsonFile))
     imgui.Spacing()
 
     for i = 1, #ACTIONS do

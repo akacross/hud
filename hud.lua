@@ -1,6 +1,6 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.43")
+script_version("1.4.44")
 script_author("akacross")
 script_url("https://akacross.net/")
 
@@ -173,7 +173,8 @@ local DEPENDENCIES = {
     {name = 'ffi',                  var = 'ffi'},
     {name = 'lfs',                  var = 'lfs'},
     {name = 'memory',               var = 'mem'},
-    {name = 'windows.message',      var = 'wm'},
+    -- windows.message went with the hand-rolled Escape handler: akacross.window
+    -- owns that now, and nothing else here ever named a WM_ constant.
     {name = 'game.keys',            var = 'gkeys'},
     {name = 'mimgui',               var = 'imgui'},
     {name = 'encoding',             var = 'encoding'},
@@ -508,6 +509,46 @@ local extra_funcs = modules.extra_funcs
 local hudWidgetsM  = modules.hudWidgetsM
 local hudSettingsM = modules.hudSettingsM
 local hudFilesM    = modules.hudFilesM
+
+--[[
+    THE ACCENT, AND THE TITLE BAR FILL - the whole theme change for this mod.
+
+    akacross.style 0.5.0 takes the accent pair as parameters, and deriveAccentColors
+    pushes it through the section headings, the card edge and title, the
+    checkmarks, the slider grabs, the tab highlights and the registry's default
+    title bar. The metrics, the greys and the rounding stay the shared theme's,
+    so this mod keeps tracking that file rather than drifting from a copy. There
+    is no palette here.
+
+    TWO COLOURS, BECAUSE THERE ARE TWO JOBS. ACCENT is the LIVE mark - check
+    marks, slider grabs, the section headings, the card edge - and it is meant
+    to be bright, because those are small. ACCENT_DIM is the RESTING FILL:
+    tabs, headers, hover states, borders, separators. Those are large areas,
+    and painting them at full accent turns a selected tab into a solid bar of
+    pure colour with the label sitting on top of it. #1C6E78 is autofps's own
+    dim half of the same pair, so this is that palette rather than a guess.
+
+    style.apply takes both (0.5.0); pass one and it behaves like 0.4.0, pass
+    none and the shared purple pair is unchanged.
+
+    {r,g,b} floats: that is what style.toAccent takes (it also accepts an ImVec4
+    out of a colour picker, which is how autobind feeds it a user setting). A
+    hex integer is silently ignored and the shared purple comes back. Each mod
+    declares its own pair rather than reading one from akacross.style, because
+    autobind's accent is a USER SETTING - the shared module owns the role split,
+    not the hue.
+
+    TITLEBAR_FILL is the second argument. window 0.3.0's default onTitleBar lets
+    the bar fill default to the ACTIVE ACCENT, which renders as a solid cyan
+    strip; the look this matches puts the dark panel colour there and keeps the
+    accent for things that are actually live.
+
+    NOTE the requires: this block sits above hud's `imgui` binding, so ImVec4 is
+    reached through the module rather than a local that does not exist yet.
+]]
+local ACCENT = {0x3A / 255, 0xCF / 255, 0xDE / 255}   -- autofps cyan #3ACFDE
+local ACCENT_DIM = {0x1C / 255, 0x6E / 255, 0x78 / 255}      -- the resting fill, #1C6E78
+local TITLEBAR_FILL = require('mimgui').ImVec4(0x1A / 255, 0x20 / 255, 0x29 / 255, 1.0)
 
 -- Encoding
 encoding.default = 'CP1251'
@@ -1840,15 +1881,11 @@ end
     the menu on the press that bound it.
 ]]
 function onWindowMessage(msg, wparam, lparam)
-    if wparam == VK_ESCAPE and menu.settings[0] then
-        if msg == wm.WM_KEYDOWN then
-            consumeWindowMessage(true, false)
-        end
-        if msg == wm.WM_KEYUP then
-            menu.settings[0] = false
-        end
-        return
-    end
+    -- Escape closes the top menu instead of opening the game's pause screen.
+    -- This used to be a block right here that knew about menu.settings by name;
+    -- akacross.window owns it now, and derives the target from the same
+    -- allowCursor flag the cursor manager already reads.
+    if windowM.escapeKey(msg, wparam, lparam) then return end
 
     -- WM_KEYDOWN / WM_SYSKEYDOWN only: KEYUP would bind on release, and CHAR
     -- gives a character rather than a key.
@@ -2537,7 +2574,7 @@ local function commitUIScale()
     scaleM.recompute(uiScale[0])
     -- Every metric in the shared theme is in scaled pixels, so it has to be
     -- re-applied rather than merely re-read.
-    pcall(styleM.apply)
+    pcall(styleM.apply, ACCENT, ACCENT_DIM)
     imgui.GetIO().FontGlobalScale = scaleM.get() / fontBakedFactor
 end
 
@@ -2565,7 +2602,7 @@ imgui.OnInitialize(function()
     -- readability floor the raw factor does not.
     loadFontAwesome6Icons(MENU_ICONS, scaleM.font(14))
 
-    styleM.apply()
+    styleM.apply(ACCENT, ACCENT_DIM)
 
     --[[
         The cursor.
@@ -2721,7 +2758,14 @@ local MENU_TITLE = ('%s %s Settings%s###hudSettings'):format(
     The title carries a ### id, so the version can be in it without ImGui
     treating each new title as a different window and forgetting where the user
     put it.
+
+    Which is exactly why the drawn bar needs its own copy WITHOUT the id: the
+    registry passes `e.title() or name` to onTitleBar, and the shared bar prints
+    what it is given, so the raw MENU_TITLE would put a literal "###hudSettings"
+    on screen. ImGui's own bar split it there; a bar we draw has to be told.
 ]]
+local MENU_DISPLAY = MENU_TITLE:gsub('###.*$', '')
+
 
 -- Built once. Under the old side bar these were five square icon buttons with
 -- no captions at all, and the tooltip was the only thing that said what they
@@ -2746,7 +2790,30 @@ local function bodySize()
 end
 
 local mousePos = imgui.ImVec2(0, 0)
-windows = windowM.new{screenRes = screenRes, mousePos = mousePos}
+windows = windowM.new{
+    screenRes = screenRes,
+    mousePos = mousePos,
+    -- The registry's own bar, with the fill passed in - see TITLEBAR_FILL
+    -- above. Overlays never reach this: the registry only calls the hook for
+    -- windows whose `overlay` flag is false.
+    onTitleBar = function(name, title)
+        local e = windows and windows:get(name)
+        if not e then return end
+        local h = e.titlebarHeight and e.titlebarHeight[0]
+        styleM.titleBar{
+            title = title,
+            color = TITLEBAR_FILL,
+            -- the number the drag zone uses, so what you can see and what you
+            -- can grab stay one rectangle
+            scaledHeight = (h and h > 0) and h or nil,
+            onClose = function() e.open[0] = false end,
+            -- hud bakes the fAwesome6 range into its own atlas, so it can ask
+            -- for the real glyph instead of the portable "X" the shared widget
+            -- falls back to.
+            closeIcon = icon('XMARK'),
+        }
+    end,
+}
 
 -- Window placement lives in settings.json rather than the HUD config, because
 -- it is a preference about this window and must survive switching which HUD
@@ -2776,8 +2843,12 @@ windows:add(MENU_TITLE, {
     pos = settingsPos,
     pivot = imgui.ImVec2(0.5, 0.5),
     size = imgui.ImVec2(SETTINGS_DESIGN.w, SETTINGS_DESIGN.h),
+    -- NoTitleBar is how a window adopts the registry's bar: without it ImGui's
+    -- strip is still underneath, and the drawn bar only happens to cover it
+    -- because both are 30px in the same corner.
     flags = imgui.WindowFlags.NoResize + imgui.WindowFlags.NoCollapse
-        + imgui.WindowFlags.NoSavedSettings,
+        + imgui.WindowFlags.NoSavedSettings + imgui.WindowFlags.NoTitleBar,
+    title = function() return MENU_DISPLAY end,
     borderSize = new.float(1),
     dragging = new.bool(true),
     titlebarHeight = new.int(30),
