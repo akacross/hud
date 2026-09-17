@@ -1,6 +1,6 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.44")
+script_version("1.4.45")
 script_author("akacross")
 script_url("https://akacross.net/")
 
@@ -328,11 +328,34 @@ local DEPENDENCIES = {
     redistribute from this repo, and a missing one is a broken install rather
     than a missing update.
 ]]
+--[[
+    THE ASSETS THIS RELEASE DRAWS WITH, for the release manifest
+    (akacross.deps TIER 2). Literal paths and URLs: the generator reads this
+    table out of the FILE, so a concatenation would be invisible to it.
+
+    The weapon icons are ONE DXT5 atlas now (1024x1024, 128px cells) instead of
+    46 PNGs: one read and a ~free GPU decode instead of 46 reads and 46 PNG
+    decodes, and one file to fetch instead of 46 URLs. The ImGui renderer draws
+    a cell through draw.textureUV; the native renderer cannot express a
+    sub-rectangle, so it keeps using the per-file PNGs, which are still
+    downloaded on demand by the old path.
+]]
+local ASSETS = {
+    {
+        path = 'hud/weapons.dds',
+        url = 'https://gitlab.com/akacross/assets/-/raw/main/hud_weapons.dds',
+        fallback = {
+            path = 'hud/weapons.png',
+            url = 'https://gitlab.com/akacross/assets/-/raw/main/hud_weapons.png',
+        },
+    },
+}
+
 local LIB_URL = ("https://gitlab.com/akacross/%s/-/raw/main/lib/"):format(scriptName)
 local OWN_FILES = {
     'akacross/badges.lua', 'akacross/claims.lua',
     'akacross/colors.lua', 'akacross/config.lua', 'akacross/cursor.lua',
-    'akacross/deps.lua', 'akacross/draw.lua', 'akacross/draw_imgui.lua',
+    'akacross/deps.lua', 'akacross/hash.lua', 'akacross/draw.lua', 'akacross/draw_imgui.lua',
     'akacross/fonts.lua', 'akacross/functions.lua', 'akacross/imgui_funcs.lua',
     'akacross/interface.lua', 'akacross/keybinds.lua', 'akacross/player.lua',
     'akacross/render.lua', 'akacross/rp.lua', 'akacross/scale.lua',
@@ -353,22 +376,45 @@ local function bootstrapDeps()
     end
     local path = getWorkingDirectory() .. '\\lib\\akacross\\deps.lua'
     local probe = io.open(path, 'rb')
-    if probe then
-        local head = probe:read(16)
-        probe:close()
-        if head and #head > 0 then return false end
+    local text = probe and probe:read('*a') or ''
+    if probe then probe:close() end
+    -- Present AND able to resolve release manifests (deps 0.5.0 `sync`). An
+    -- older copy is replaced at most once per script version: the marker stops
+    -- a branch still serving the old file from being refetched every launch.
+    if text:find('function deps.sync', 1, true) then return false end
+    if #text > 0 then
+        local markerDir = getWorkingDirectory() .. '\\config\\hud'
+        local mf = io.open(markerDir .. '\\.depsboot', 'rb')
+        local seen = mf and mf:read('*a')
+        if mf then mf:close() end
+        if seen == scriptVersion then return false end
+        createDirectory(markerDir)
+        mf = io.open(markerDir .. '\\.depsboot', 'wb')
+        if mf then mf:write(scriptVersion); mf:close() end
     end
 
-    print('[' .. 'HUD' .. '] lib/akacross/deps.lua is missing - fetching it, then repairing the rest')
+    print('[' .. 'HUD' .. '] lib/akacross/deps.lua is ' .. (#text > 0 and 'too old' or 'missing') .. ' - fetching it, then repairing the rest')
     createDirectory(getWorkingDirectory() .. '\\lib')
     createDirectory(getWorkingDirectory() .. '\\lib\\akacross')
-    downloadUrlToFile(LIB_URL .. 'akacross/deps.lua', path, function(_, status)
+    local staging = path .. '.new'
+    os.remove(staging)
+    downloadUrlToFile(LIB_URL .. 'akacross/deps.lua', staging, function(_, status)
         -- Reload rather than continue: everything below this point has already
-        -- decided deps is absent.
+        -- decided what deps is.
         if status == 6 then
             lua_thread.create(function()
                 wait(750)   -- settle: status 6 fires before the handle closes
-                if loadfile(path) then thisScriptRef:reload() end
+                if not loadfile(staging) then os.remove(staging) return end
+                os.remove(path)
+                if not os.rename(staging, path) then
+                    -- Wine/Windows: rename fails while any handle is open
+                    local src = io.open(staging, 'rb')
+                    local dst = src and io.open(path, 'wb')
+                    if dst then dst:write(src:read('*a')); dst:close() end
+                    if src then src:close() end
+                    os.remove(staging)
+                end
+                thisScriptRef:reload()
             end)
         end
     end)
@@ -395,7 +441,31 @@ end
 ]]
 local function selfHeal()
     local okHeal, healer = pcall(require, 'akacross.deps')
-    if not (okHeal and type(healer) == 'table' and healer.selfHeal) then return false end
+    if not (okHeal and type(healer) == 'table') then return false end
+    --[[
+        deps 0.5.0 resolves this release's manifest (lib/hud/manifest.lua)
+        against every other installed mod's: missing, stale and incompatible
+        libraries are repaired, and a library another mod needs older is left
+        alone. It falls back to the missing-files-only heal below when no
+        manifest for this version can be had (a working copy).
+    ]]
+    if healer.sync then
+        return healer.sync{
+            label        = 'HUD',
+            mod          = 'hud',
+            version      = scriptVersion,
+            manifestUrls = {
+                'https://gitlab.com/akacross/hud/-/raw/main/lib/hud/manifest.lua',
+                'https://gitlab.com/akacross/hud/-/raw/v' .. scriptVersion .. '/lib/hud/manifest.lua',
+            },
+            files        = OWN_FILES,
+            baseUrl      = LIB_URL,
+            markerDir    = getWorkingDirectory() .. '\\config\\hud',
+            reinstallUrl = 'https://gitlab.com/akacross/hud/-/releases',
+            reload       = function() thisScriptRef:reload() end,
+        }
+    end
+    if not healer.selfHeal then return false end
     return healer.selfHeal{
         label        = 'HUD',
         files        = OWN_FILES,
@@ -644,6 +714,9 @@ local function fetchUrls(type, isBeta)
     local paths = {
         script = baseUrl .. scriptName .. ".lua",
         update = baseUrl .. scriptName .. ".txt",
+        -- the release manifest (akacross.deps TIER 2): with it an update brings
+        -- every library the new release needs, not just hud.lua
+        manifest = baseUrl .. "update.json",
         icons = mainUrl .. "resource/" .. scriptName .. "/weapons/"
     }
     return paths[type] or error("Invalid URL type")
@@ -1325,6 +1398,7 @@ local miscValues = {nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil}
 local assets = {
     tempPos = {x = 0, y = 0},
     weapTextures = nil,
+    weapAtlas = nil,    -- the DXT5 icon sheet, when the backend can sample it
     -- Vehicles whose health tops out at 2500 rather than 1000.
     maxVehHPIds = {427, 528, 601},
     -- badgeNames lived here as nine signed ARGB ints. akacross.badges owns the
@@ -1665,21 +1739,60 @@ function renderBar(x, y, bar, value, maxValue)
         bar.sizey - 2 * bar.border, color, inner)
 end
 
+--[[
+    THE ICON ATLAS.
+
+    46 PNGs were 46 file reads and 46 PNG decodes on the first draw. They are
+    one 1024x1024 DXT5 sheet now (128px cells, laid out in weapon-id order with
+    19-21 skipped, exactly as the generator packs it), which is one read and a
+    GPU-side decode that costs nothing - the same reason the map and skin
+    atlases are DDS.
+
+    Both dimensions are powers of two: a mipmapped D3D9 texture with a non-POT
+    dimension is decompressed AND RESCALED at load, which is the cost that
+    showed up as a hitch on the older atlases.
+
+    Only the ImGui renderer can draw a cell (draw.textureUV); the native one
+    has no way to name a sub-rectangle, so it keeps the per-file PNGs. Hence
+    both paths below, chosen by what the backend says it can do.
+]]
+local ICON_CELL, ICON_COLS, ICON_SHEET = 128, 8, 1024
+
+--- The cell for a weapon id, as UVs. nil for an id the sheet does not carry.
+local function iconUV(id)
+    if type(id) ~= 'number' or id < 0 or id > 48 or (id >= 19 and id <= 21) then return nil end
+    local n = id < 19 and id or (id - 3)
+    local x, y = (n % ICON_COLS) * ICON_CELL, math.floor(n / ICON_COLS) * ICON_CELL
+    return x / ICON_SHEET, y / ICON_SHEET, (x + ICON_CELL) / ICON_SHEET, (y + ICON_CELL) / ICON_SHEET
+end
+
+--- One icon, from the atlas when there is one and the backend can sample it,
+--- else from that icon's own texture.
+local function drawIcon(id, x, y, w, h, color)
+    if assets.weapAtlas then
+        local u0, v0, u1, v1 = iconUV(id)
+        if u0 and drawM.textureUV(assets.weapAtlas, x, y, w, h, 0, color, u0, v0, u1, v1) then
+            return
+        end
+    end
+    local textures = assets.weapTextures
+    drawM.texture(textures and textures[id], x, y, w, h, 0, color)
+end
+
 function renderWeap(x, y, icon, weaponId, frame)
     if frame then
-        drawM.texture(assets.weapTextures[47], x, y, icon.sizex, icon.sizey, 0, icon.frameColor)
+        drawIcon(47, x, y, icon.sizex, icon.sizey, icon.frameColor)
     end
-    -- An icon png that is not on disk leaves a nil here. drawM.texture draws
-    -- nothing rather than raising, which is what this used to do once a frame
-    -- for as long as the player held that weapon.
-    drawM.texture(assets.weapTextures[weaponId], x, y, icon.sizex, icon.sizey, 0, icon.color)
+    -- An icon that is not on disk draws nothing rather than raising, which is
+    -- what this used to do once a frame for as long as the player held that
+    -- weapon.
+    drawIcon(weaponId, x, y, icon.sizex, icon.sizey, icon.color)
 end
 
 function renderStar(x, y, stars, count)
     for i = 1, count do
-        drawM.texture(assets.weapTextures[48],
-            x + (stars.sizex + stars.spacing) * i, y,
-            stars.sizex, stars.sizey, 0, stars.color)
+        drawIcon(48, x + (stars.sizex + stars.spacing) * i, y,
+            stars.sizex, stars.sizey, stars.color)
     end
 end
 
@@ -1780,7 +1893,8 @@ local VISIBLE = {
 }
 
 local function renderElements()
-    if not assets.weapTextures then return end
+    -- either source of icons will do: the atlas, or the per-file textures
+    if not (assets.weapAtlas or assets.weapTextures) then return end
     local list = Spec.list
     for i = 1, #list do
         local spec = list[i]
@@ -3205,14 +3319,34 @@ function renderFont(x, y, element, part, value, color)
 end
 
 function loadTextures()
+    -- the atlas first: with it, none of the per-file textures are needed
+    if assets.weapAtlas == nil and drawM.can and drawM.can('atlas') then
+        local ddsPath = getPath("resources") .. "weapons.dds"
+        local pngPath = getPath("resources") .. "weapons.png"
+        local atlasPath = doesFileExist(ddsPath) and ddsPath
+            or (doesFileExist(pngPath) and pngPath or nil)
+        if atlasPath then
+            assets.weapAtlas = drawM.loadTexture(atlasPath)
+            if assets.weapAtlas then return end
+        end
+    elseif assets.weapAtlas then
+        return
+    end
+
+    -- the native renderer's path: one texture per icon, DXT5 preferred over
+    -- the PNG (same reason as the atlas - the decode is free - and the .dds is
+    -- what a current install downloads)
     assets.weapTextures = assets.weapTextures or {}
     for i = 0, 48 do
-        local filepath = string.format("%s%d.png", getPath("icons"), i)
-        if doesFileExist(filepath) and not assets.weapTextures[i] then
-            assets.weapTextures[i] = drawM.loadTexture(filepath)
+        if not assets.weapTextures[i] then
+            local dds = string.format("%s%d.dds", getPath("icons"), i)
+            local png = string.format("%s%d.png", getPath("icons"), i)
+            local path = doesFileExist(dds) and dds or (doesFileExist(png) and png or nil)
+            if path then assets.weapTextures[i] = drawM.loadTexture(path) end
         end
     end
 end
+
 
 --[[
     /hud render - what is drawing, and what it made of the configuration.
@@ -3411,6 +3545,10 @@ end
 
 --- Hand every texture back and forget them, so loadTextures() rebuilds.
 local function releaseTextures()
+    if assets.weapAtlas then
+        drawM.releaseTexture(assets.weapAtlas)
+        assets.weapAtlas = nil
+    end
     local textures = assets.weapTextures
     if not textures then return end
     for i = 0, 48 do
@@ -4234,6 +4372,8 @@ local updater = updaterM.new{
     versionUrl  = function() return fetchUrls('update', settings.beta) end,
     scriptUrl   = function() return fetchUrls('script', settings.beta) end,
     versionFile = getFile('update'),
+    mod         = 'hud',
+    manifestUrl = function() return fetchUrls('manifest', settings.beta) end,
     reload      = function() thisScriptRef:reload() end,
     say         = formattedAddChatMessage,
     --[[
@@ -4272,11 +4412,19 @@ function generateIconUrls()
     local files = {}
     for i = 0, 48 do
         if i < 19 or i > 21 then
-            table.insert(files, {
-                url = string.format("%s%d.png", fetchUrls("icons"), i),
-                path = string.format("%s%d.png", getPath("icons"), i),
-                replace = false
-            })
+            -- DXT5 first; the PNG stays as the fallback for an assets repo
+            -- that does not carry the .dds yet
+            local target = string.format("%s%d.dds", getPath("icons"), i)
+            if doesFileExist(target) or doesFileExist(string.format("%s%d.png", getPath("icons"), i)) then
+                target = nil
+            end
+            if target then
+                table.insert(files, {
+                    url = string.format("%s%d.dds", fetchUrls("icons"), i),
+                    path = target,
+                    replace = false
+                })
+            end
         end
     end
     return files
