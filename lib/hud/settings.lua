@@ -39,12 +39,13 @@
     it is also simply forced here - the entry holds both tables as locals.
 ]]
 
-local M = { _VERSION = '0.1.0' }
+local M = { _VERSION = '0.1.1' }
 
-local imgui   = require('mimgui')
+local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
 local style   = require('akacross.style')
 local ifaceM  = require('akacross.interface')
+local akui    = require('akacross.ui')
 local W       = require('hud.widgets')
 
 local sf, idFor, idFor2, intLabel = W.sf, W.idFor, W.idFor2, W.intLabel
@@ -100,8 +101,11 @@ local TIP = {
     offsets = 'Offset from the anchor, in screen pixels. Drag, or hold CTRL and\n' ..
               'click to type an exact value.',
     size = 'Width and height of the box, in screen pixels.',
-    font = 'A font family installed on your system. Names that are not installed\n' ..
-           'are substituted, and /hud render reports what each one resolved to.',
+    font = 'Pick from the families installed on your system, or type any name -\n' ..
+           'the box inside the list filters it, and ENTER accepts what you typed.\n' ..
+           'A name that is not installed is substituted separately by each\n' ..
+           'renderer, so the two can disagree; /hud render reports what each one\n' ..
+           'resolved to.',
     flags = 'Bold and italics use the real font files. Border and shadow are\n' ..
             'drawn by the script.',
     fontSize = 'Point size, as the game measures it - not pixels. Both renderers\n' ..
@@ -371,15 +375,13 @@ local function textPartRow(key, cfg, partName, label)
     tooltip(TIP.flags)
 
     imgui.SameLine()
-    imgui.PushItemWidth(sf(95))
-    local faceId = idFor('##face_', widgetId)
-    local buf = textBuf(faceId, part.font)
-    if imgui.InputText(faceId, buf, TEXT_LEN, imgui.InputTextFlags.EnterReturnsTrue) then
-        part.font = textValue(buf)
+    -- The families akacross.fonts can vouch for, with a filter box inside the
+    -- popup that still accepts a name it cannot. See akacross.ui.fontCombo.
+    local face = akui.fontCombo(idFor('##face_', widgetId), part.font, sf(95))
+    if face then
+        part.font = face
         ctx.createFont(key, partName)
     end
-    releaseTextBuf(faceId)
-    imgui.PopItemWidth()
     tooltip(TIP.font)
 
     imgui.SameLine()

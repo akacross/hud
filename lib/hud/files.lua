@@ -28,9 +28,9 @@
     which is why no spec carries one.
 ]]
 
-local M = { _VERSION = '0.1.0' }
+local M = { _VERSION = '0.1.1' }
 
-local imgui  = require('mimgui')
+local imgui  = require('akacross.mimgui')
 local scaleM = require('akacross.scale')
 local style  = require('akacross.style')
 local W      = require('hud.widgets')

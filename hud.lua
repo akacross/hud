@@ -1,6 +1,6 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.45")
+script_version("1.4.46")
 script_author("akacross")
 script_url("https://akacross.net/")
 
@@ -176,7 +176,7 @@ local DEPENDENCIES = {
     -- windows.message went with the hand-rolled Escape handler: akacross.window
     -- owns that now, and nothing else here ever named a WM_ constant.
     {name = 'game.keys',            var = 'gkeys'},
-    {name = 'mimgui',               var = 'imgui'},
+    {name = 'akacross.mimgui',               var = 'imgui'},
     {name = 'encoding',             var = 'encoding'},
     {name = 'samp.events',          var = 'sampev'},
     {name = 'game.weapons',         var = 'weapons'},
@@ -230,10 +230,11 @@ local DEPENDENCIES = {
     -- reports. OPTIONAL: without it the frames fall back to mimgui's own
     -- handling, which is what this script did before.
     {name = 'akacross.cursor',      var = 'cursorM', required = false},
+    {name = 'akacross.notifications', var = 'notification'},
     -- The config registry, and the JSON layer under it. REQUIRED: without them
     -- nothing loads or persists, and a HUD that silently forgets where you put
     -- everything is worse than one that says why.
-    {name = 'carbJsonConfig',       var = 'cjc'},
+    {name = 'akacross.carbJsonConfig', var = 'cjc'},
     {name = 'akacross.config',      var = 'configM'},
     --[[
         THE SHARED UI RUNTIME. Every other mod split out of autobind already
@@ -324,9 +325,10 @@ local DEPENDENCIES = {
     missing next pass, the mod reports and stays down.
 
     Only files that are ours to serve. Third-party libraries (mimgui, vkeys,
-    fAwesome6, samp.events, carbJsonConfig) are excluded: not ours to
+    fAwesome6, samp.events, stock carbJsonConfig) are excluded: not ours to
     redistribute from this repo, and a missing one is a broken install rather
-    than a missing update.
+    than a missing update. akacross.carbJsonConfig is the exception and IS
+    listed - it is our fork, not the upstream library.
 ]]
 --[[
     THE ASSETS THIS RELEASE DRAWS WITH, for the release manifest
@@ -353,11 +355,15 @@ local ASSETS = {
 
 local LIB_URL = ("https://gitlab.com/akacross/%s/-/raw/main/lib/"):format(scriptName)
 local OWN_FILES = {
+    'akacross/overlay_client.lua', 'akacross/overlay_host.lua',
+    'akacross/overlay_queue.lua', 'akacross/overlay_painter.lua',
+    'akacross/overlay_windows.lua',
     'akacross/badges.lua', 'akacross/claims.lua',
-    'akacross/colors.lua', 'akacross/config.lua', 'akacross/cursor.lua',
+    'akacross/colors.lua', 'akacross/config.lua', 'akacross/carbJsonConfig.lua', 'akacross/cursor.lua',
+    'akacross/notifications.lua',
     'akacross/deps.lua', 'akacross/hash.lua', 'akacross/draw.lua', 'akacross/draw_imgui.lua',
     'akacross/fonts.lua', 'akacross/functions.lua', 'akacross/imgui_funcs.lua',
-    'akacross/interface.lua', 'akacross/keybinds.lua', 'akacross/player.lua',
+    'akacross/hotkeys.lua', 'akacross/interface.lua', 'akacross/keybinds.lua', 'akacross/player.lua',
     'akacross/render.lua', 'akacross/rp.lua', 'akacross/scale.lua',
     'akacross/style.lua', 'akacross/textdraw.lua', 'akacross/updater.lua',
     'akacross/window.lua',
@@ -367,7 +373,7 @@ local OWN_FILES = {
 -- BOOTSTRAP: fetch the healer itself, if the healer is what is missing.
 -- deps.selfHeal repairs lib/, and it lives in lib/akacross/deps.lua, so it is
 -- the one file it cannot restore - and it is exactly the file a partial
--- extraction drops. Twelve lines of natives, then reload. This is the only
+-- extraction drops. This native-only stage then reloads. It is the only
 -- part that cannot be shared, because it is what makes the shared thing
 -- loadable. See lib/akacross/deps.lua.
 local function bootstrapDeps()
@@ -378,10 +384,10 @@ local function bootstrapDeps()
     local probe = io.open(path, 'rb')
     local text = probe and probe:read('*a') or ''
     if probe then probe:close() end
-    -- Present AND able to resolve release manifests (deps 0.5.0 `sync`). An
+    -- Present AND able to run the shared entry startup (deps 0.8.0 `prepare`). An
     -- older copy is replaced at most once per script version: the marker stops
     -- a branch still serving the old file from being refetched every launch.
-    if text:find('function deps.sync', 1, true) then return false end
+    if text:find('function deps.prepare', 1, true) then return false end
     if #text > 0 then
         local markerDir = getWorkingDirectory() .. '\\config\\hud'
         local mf = io.open(markerDir .. '\\.depsboot', 'rb')
@@ -427,120 +433,39 @@ if bootstrapDeps() then
 end
 
 --[[
-    SELF-HEAL, through akacross.deps.
-
-    This was ~90 lines here, and the same ~90 lines in four other entries. The
-    implementation is deps.selfHeal now; what stays is the only part that was
-    ever per-mod - which files, from where, and where to put the loop-guard
-    marker.
-
-    SOFT-REQUIRED, and it has to be: deps.lua is itself one of the files a
-    broken install may be missing, so a healer that cannot be loaded simply
-    does not run. That is the honest answer rather than a fallback copy, which
-    is what the five copies were.
+    Everything after the stage-zero fetch is shared by deps.prepare. Only the
+    release data remains here: dependencies, URLs, paths, version and reload.
 ]]
-local function selfHeal()
-    local okHeal, healer = pcall(require, 'akacross.deps')
-    if not (okHeal and type(healer) == 'table') then return false end
-    --[[
-        deps 0.5.0 resolves this release's manifest (lib/hud/manifest.lua)
-        against every other installed mod's: missing, stale and incompatible
-        libraries are repaired, and a library another mod needs older is left
-        alone. It falls back to the missing-files-only heal below when no
-        manifest for this version can be had (a working copy).
-    ]]
-    if healer.sync then
-        return healer.sync{
-            label        = 'HUD',
-            mod          = 'hud',
-            version      = scriptVersion,
-            manifestUrls = {
-                'https://gitlab.com/akacross/hud/-/raw/main/lib/hud/manifest.lua',
-                'https://gitlab.com/akacross/hud/-/raw/v' .. scriptVersion .. '/lib/hud/manifest.lua',
-            },
-            files        = OWN_FILES,
-            baseUrl      = LIB_URL,
-            markerDir    = getWorkingDirectory() .. '\\config\\hud',
-            reinstallUrl = 'https://gitlab.com/akacross/hud/-/releases',
-            reload       = function() thisScriptRef:reload() end,
-        }
-    end
-    if not healer.selfHeal then return false end
-    return healer.selfHeal{
-        label        = 'HUD',
-        files        = OWN_FILES,
-        baseUrl      = LIB_URL,
-        markerDir    = getWorkingDirectory() .. '\\config\\' .. scriptName,
-        reinstallUrl = 'https://gitlab.com/akacross/hud/-/releases',
-        reload       = function() thisScriptRef:reload() end,
-    }
+local okDeps, deps = pcall(require, 'akacross.deps')
+if not (okDeps and type(deps) == 'table' and deps.prepare) then
+    print('[HUD] cannot start - lib/akacross/deps.lua is unavailable')
+    return
 end
-if selfHeal() then
+local modules, depReport, repairing = deps.prepare{
+    label        = 'HUD',
+    mod          = 'hud',
+    version      = scriptVersion,
+    manifestUrls = {
+        'https://gitlab.com/akacross/hud/-/raw/main/lib/hud/manifest.lua',
+        'https://gitlab.com/akacross/hud/-/raw/v' .. scriptVersion .. '/lib/hud/manifest.lua',
+    },
+    files        = OWN_FILES,
+    baseUrl      = LIB_URL,
+    markerDir    = getWorkingDirectory() .. '\\config\\hud',
+    reinstallUrl = 'https://gitlab.com/akacross/hud/-/releases',
+    reload       = function() thisScriptRef:reload() end,
+    dependencies = DEPENDENCIES,
+    loadOptions  = {globals = true},
+}
+if repairing then
     function main() wait(-1) end
     return
 end
 
 --[[
-    akacross.deps is OPTIONAL, and that is a hard requirement of the shared
-    runtime: deleting lib/akacross/deps.lua must never stop a script from
-    loading. So it is soft-required, and the fallback below resolves the same
-    manifest with the plain loop this script used before - which is why the
-    manifest is data in a local rather than control flow inline.
-
-    The guard tests `deps.load`, not just the pcall: a truncated deps.lua that
-    still parses would otherwise get as far as a nil call.
-]]
-local okDeps, deps = pcall(require, 'akacross.deps')
-local hasDeps = okDeps and type(deps) == 'table' and deps.load
-local depReport
---[[
-    The resolved modules, KEPT rather than discarded.
-
-    This used to be `_, depReport = deps.load(...)`: the body of this script
-    reads its modules as bare globals, so the table had no reader. New code
-    binds `local x = modules.x` instead - the convention every other mod in
-    this set follows, and the one the audit in lib/akacross/test/check.sh
-    checks for - so the table is now worth holding, and the fallback loop below
-    fills the same one.
-]]
-local modules
-
-if hasDeps then
-    modules, depReport = deps.load(DEPENDENCIES, {label = 'HUD', globals = true})
-else
-    modules = {}
-    depReport = {ok = true, loaded = {}, failed = {}, missing = {}}
-    for _, dep in ipairs(DEPENDENCIES) do
-        local ok, result = pcall(require, dep.name)
-        if ok and result then
-            if dep.var then modules[dep.var] = result; _G[dep.var] = result end
-            if dep.extras and type(result) == 'table' then
-                for alias, field in pairs(dep.extras) do _G[alias] = result[field] end
-            end
-            depReport.loaded[#depReport.loaded + 1] = dep.name
-        else
-            depReport.failed[#depReport.failed + 1] =
-                ('%s (%s)'):format(dep.name, tostring(result))
-            if dep.required ~= false then
-                depReport.ok = false
-                depReport.missing[#depReport.missing + 1] = dep.name
-            end
-        end
-    end
-    print(('Loaded modules: %s'):format(table.concat(depReport.loaded, ', ')))
-    if #depReport.failed > 0 then
-        print(('Failed to load modules: %s'):format(table.concat(depReport.failed, ', ')))
-    end
-    if not depReport.ok then
-        print(('[HUD] cannot start - missing required module(s): %s')
-            :format(table.concat(depReport.missing, ', ')))
-    end
-end
-
---[[
     The caller has to return; a module cannot abort the chunk that required it.
     deps.load has already installed a main() that says why in chat once SA-MP
-    is up, and the fallback path has already printed it.
+    is up.
 
     This is a BEHAVIOUR CHANGE from the old loader, which recorded the failure
     and carried on into a script that could not work - so a missing mimgui
@@ -618,7 +543,7 @@ local hudFilesM    = modules.hudFilesM
 ]]
 local ACCENT = {0x3A / 255, 0xCF / 255, 0xDE / 255}   -- autofps cyan #3ACFDE
 local ACCENT_DIM = {0x1C / 255, 0x6E / 255, 0x78 / 255}      -- the resting fill, #1C6E78
-local TITLEBAR_FILL = require('mimgui').ImVec4(0x1A / 255, 0x20 / 255, 0x29 / 255, 1.0)
+local TITLEBAR_FILL = require('akacross.mimgui').ImVec4(0x1A / 255, 0x20 / 255, 0x29 / 255, 1.0)
 
 -- Encoding
 encoding.default = 'CP1251'
@@ -1261,15 +1186,7 @@ do
             the file actually names, or a bind added in a later version loads
             with no keys at all.
         ]]
-        settingsSet:register('keybinds', Keybinds, {
-            clear = function(t, raw)
-                for name, bind in pairs(t) do
-                    if type(bind) == 'table' and raw:find('"' .. name .. '"', 1, true) then
-                        bind.Keys, bind.Types = {}, {}
-                    end
-                end
-            end
-        })
+        settingsSet:register('keybinds', Keybinds, {clear = keybindsM.clearSaved})
 
         local path = settingsSet:path('settings')
         local raw = readRaw(path)
@@ -1961,6 +1878,7 @@ local function hudDrawPass()
     end
 end
 
+drawM.central('hud:main', 100)
 drawM.attach(hudDrawPass, hudVisible)
 
 -- OnD3DPresent
@@ -1995,7 +1913,7 @@ end
     the menu on the press that bound it.
 ]]
 function onWindowMessage(msg, wparam, lparam)
-    -- Escape closes the top menu instead of opening the game's pause screen.
+    -- Escape closes the focused menu instead of opening the game's pause screen.
     -- This used to be a block right here that knew about menu.settings by name;
     -- akacross.window owns it now, and derives the target from the same
     -- allowCursor flag the cursor manager already reads.
@@ -2010,7 +1928,7 @@ function onWindowMessage(msg, wparam, lparam)
         if not checkChatDialogScoreboardConsolePause(true, true, false, true, false) then
             return
         end
-        if keybindsM.isCapturing() and keybindsM.captureKey(wparam) then
+        if keybindsM.captureMessage(msg, wparam) then
             consumeWindowMessage(true, false)
         end
     end
@@ -2741,6 +2659,8 @@ imgui.OnInitialize(function()
         })
         cursorM.attach(settingsFrame)
         windows:attachCursor(cursorM, scriptName)
+        windows:attachLayers(scriptName)
+        notification.AttachCursor(cursorM, scriptName)
     else
         settingsFrame.HideCursor = false
     end
@@ -2889,19 +2809,9 @@ local FOOTER_RELOAD = ('%s Reload'):format(icon('ARROW_ROTATE_LEFT'))
 local FOOTER_RESET  = 'Reset to defaults'
 local FOOTER_CLOSE  = ('%s Close'):format(icon('XMARK'))
 
-local settingsBody = imgui.ImVec2(0, 0)
-
---- Height for a tab body: measured, never guessed. GetContentRegionAvail is
---- already past the title and tab bar inside a tab item, so the only thing to
---- reserve is one button row plus the padding under it.
-local function bodySize()
-    local avail = imgui.GetContentRegionAvail()
-    local st = imgui.GetStyle()
-    local footer = imgui.GetFrameHeightWithSpacing() + st.ItemSpacing.y + st.WindowPadding.y
-    settingsBody.x = 0
-    settingsBody.y = math.max(avail.y - footer, scaleM.i(120))
-    return settingsBody
-end
+--- Height for a tab body: measured, never guessed. See akacross.style, which
+--- owns the rule now - this was one of ten identical copies of it.
+local bodySize = styleM.tabBodySize
 
 local mousePos = imgui.ImVec2(0, 0)
 windows = windowM.new{
@@ -2967,6 +2877,7 @@ windows:add(MENU_TITLE, {
     dragging = new.bool(true),
     titlebarHeight = new.int(30),
     overlay = new.bool(false),
+    role = windowM.ROLE_WINDOW,
     allowCursor = new.bool(true),
     --[[
         Closing the window is where the placement is recorded and the prompts
@@ -3042,7 +2953,7 @@ windows:add(MENU_TITLE, {
         if imgui.Button(FOOTER_SAVE) then
             Config.saveHud()
             Config.saveSettings()
-            formattedAddChatMessage('Settings saved.', -1)
+            notification.Notification(scriptName, 'Settings saved.', 'success', 5.0)
         end
         hudWidgetsM.tooltip('Write the HUD configuration and the settings file.')
 
@@ -3051,7 +2962,7 @@ windows:add(MENU_TITLE, {
             Config.loadHud()
             initializeHud()
             hudSettingsM.resetSelection()
-            formattedAddChatMessage('Configuration reloaded.', -1)
+            notification.Notification(scriptName, 'Configuration reloaded.', 'info', 5.0)
         end
         hudWidgetsM.tooltip('Re-read the configuration file, discarding unsaved changes.')
 
@@ -3066,7 +2977,7 @@ windows:add(MENU_TITLE, {
             keybindsM.cancel()   -- an armed rebind now points at a stale chord
             hudSettingsM.resetSelection()
             hudSettingsM.resync()
-            formattedAddChatMessage('Configuration reset to defaults.', -1)
+            notification.Notification(scriptName, 'Configuration reset to defaults.', 'warn', 6.0)
         end
         hudWidgetsM.tooltip('Restore the shipped defaults. This does not save.')
 
@@ -3146,7 +3057,10 @@ end
     when the host test suite loads this chunk.
 ]]
 settingsFrame = imgui.OnFrame(
-    function() return not terminating and menu.settings[0] end,
+    function()
+        return not terminating
+            and (menu.settings[0] or notification.HasActiveNotifications())
+    end,
     function()
         if uiScaleDirty then
             uiScaleDirty = false
@@ -3160,7 +3074,9 @@ settingsFrame = imgui.OnFrame(
         -- consumer set. Setting it in the render callback overwrites that
         -- decision every frame.
         mousePos.x, mousePos.y = getCursorPos()
+        notification.RenderNotifications()
         windows:render()
+        notification.RenderModalNotifications()
     end)
 
 
@@ -3177,38 +3093,35 @@ local keyFunctions = {
     end,
 }
 
--- Longest chord first, so ALT + J cannot be shadowed by a bare-J bind.
-local bindOrder = {}
-for name in pairs(Keybinds) do bindOrder[#bindOrder + 1] = name end
-table.sort(bindOrder, function(a, b) return #Keybinds[a].Keys > #Keybinds[b].Keys end)
+--[[
+    The shared runtime poller, which every other mod here already uses.
 
-local BIND_DEBOUNCE = 0.1
-local lastFired = {}
+    It reproduces what this file used to do by hand - longest chord first so
+    ALT + J is not shadowed by a bare-J bind, a 0.1s per-bind debounce, the
+    same Toggle/#Keys/#Types gate, the global keycheck, and a pcall around the
+    action - with ONE difference, and it is the reason for the swap: the
+    shared version re-sorts on every tick, because a rebind can change a
+    chord's length. The private copy sorted once at load, so ordering went
+    stale the moment a user shortened or lengthened a chord in the settings
+    panel, and the shadowing this comment warns about came back silently.
 
-function pollKeybinds()
-    -- A rebind in progress must not also fire the bind being rebound.
-    if keybindsM.isCapturing() then return end
-    -- All five guards: typing in chat, a dialog, the scoreboard, the SAMPFUNCS
-    -- console and the pause menu all mean the keypress belongs to something
-    -- else.
-    if not checkChatDialogScoreboardConsolePause(true, true, true, true, true) then
-        return
-    end
-    local now = os.clock()
-    for i = 1, #bindOrder do
-        local name = bindOrder[i]
-        local bind = Keybinds[name]
-        if bind.Toggle[0] and #bind.Keys > 0 and #bind.Types > 0 and keycheck(bind) then
-            if not lastFired[name] or (now - lastFired[name]) >= BIND_DEBOUNCE then
-                local ok, err = pcall(keyFunctions[name])
-                if not ok then
-                    print(('[HUD] bind %s error: %s'):format(name, tostring(err)))
-                end
-                lastFired[name] = now
-            end
-        end
-    end
-end
+    STILL A GLOBAL. main() calls pollKeybinds ~1500 lines above this, and
+    MoonLoader runs main() after the file has loaded, so the assignment
+    resolves in time. A local here would simply not be in scope up there.
+]]
+pollKeybinds = keybindsM.poller(Keybinds, keyFunctions, {
+    allow = function()
+        -- A rebind in progress must not also fire the bind being rebound, and
+        -- all five guards: typing in chat, a dialog, the scoreboard, the
+        -- SAMPFUNCS console and the pause menu all mean the keypress belongs
+        -- to something else.
+        return not keybindsM.isCapturing()
+            and checkChatDialogScoreboardConsolePause(true, true, true, true, true)
+    end,
+    report = function(name, err)
+        print(('[HUD] bind %s error: %s'):format(name, tostring(err)))
+    end,
+})
 
 --[[
     FONTS, ONE PER TEXT PART.

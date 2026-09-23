@@ -48,9 +48,9 @@
     vocabulary rather than as a thing to be wired up.
 ]]
 
-local M = { _VERSION = '0.1.0' }
+local M = { _VERSION = '0.1.1' }
 
-local imgui  = require('mimgui')
+local imgui  = require('akacross.mimgui')
 local scaleM = require('akacross.scale')
 local colorsM = require('akacross.colors')
 local imguiFuncs = require('akacross.imgui_funcs')
