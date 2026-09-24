@@ -1,6 +1,6 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.46")
+script_version("1.4.47")
 script_author("akacross")
 script_url("https://akacross.net/")
 
