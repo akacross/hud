@@ -68,7 +68,13 @@
         updater:install()         -- what the prompt's Confirm calls
 ]]
 
-local M = { _VERSION = '0.2.0' }
+local M = { _VERSION = '0.2.1' }
+-- The default for this library's `log` option: the script's logger
+-- (akacross.log, level read from each line's words), or print without it.
+local DEFAULT_LOG do
+    local ok, logM = pcall(require, 'akacross.log')
+    DEFAULT_LOG = (ok and type(logM) == 'table' and logM.scope) and logM.scope('update').line or print
+end
 
 local Updater = {}
 Updater.__index = Updater
@@ -93,7 +99,7 @@ function M.new(cfg)
         versionFile = cfg.versionFile,
         reload      = cfg.reload,
         say         = cfg.say or function() end,
-        log         = cfg.log or print,
+        log         = cfg.log or DEFAULT_LOG,
         onAvailable = cfg.onAvailable or function() end,
         onBegin     = cfg.onBegin or function() end,
         onFail      = cfg.onFail or function() end,

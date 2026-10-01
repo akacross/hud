@@ -39,7 +39,7 @@
     it is also simply forced here - the entry holds both tables as locals.
 ]]
 
-local M = { _VERSION = '0.1.1' }
+local M = { _VERSION = '0.1.2' }
 
 local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
@@ -534,6 +534,11 @@ function M.renderElements(body)
     local Spec = ctx.Spec
     local labels = buildListLabels()
     local h = body and body.y or 0
+    local top = imgui.GetCursorPosY()
+    if imgui.Button('Edit Text On Screen') and ctx.editTextOnScreen then ctx.editTextOnScreen() end
+    -- Reserve the actual button plus spacing from both measured child panes.
+    local used = imgui.GetCursorPosY() - top
+    h = h > 0 and math.max(1, h - used) or 0
 
     listSize.x, listSize.y = sf(LIST_W), h
     paneSize.x, paneSize.y = 0, h

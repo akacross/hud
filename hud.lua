@@ -1,6 +1,6 @@
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.47")
+script_version("1.4.49")
 script_author("akacross")
 script_url("https://akacross.net/")
 
@@ -231,6 +231,7 @@ local DEPENDENCIES = {
     -- handling, which is what this script did before.
     {name = 'akacross.cursor',      var = 'cursorM', required = false},
     {name = 'akacross.notifications', var = 'notification'},
+    {name = 'akacross.log', var = 'logM'},
     -- The config registry, and the JSON layer under it. REQUIRED: without them
     -- nothing loads or persists, and a HUD that silently forgets where you put
     -- everything is worse than one that says why.
@@ -295,6 +296,7 @@ local DEPENDENCIES = {
     -- 1200 of its lines.
     {name = 'hud.widgets',          var = 'hudWidgetsM'},
     {name = 'hud.settings',         var = 'hudSettingsM'},
+    {name = 'hud.element_editor',   var = 'hudEditorM'},
     {name = 'hud.files',            var = 'hudFilesM'},
 }
 
@@ -360,14 +362,15 @@ local OWN_FILES = {
     'akacross/overlay_windows.lua',
     'akacross/badges.lua', 'akacross/claims.lua',
     'akacross/colors.lua', 'akacross/config.lua', 'akacross/carbJsonConfig.lua', 'akacross/cursor.lua',
-    'akacross/notifications.lua',
+    'akacross/notifications.lua', 'akacross/log.lua',
     'akacross/deps.lua', 'akacross/hash.lua', 'akacross/draw.lua', 'akacross/draw_imgui.lua',
     'akacross/fonts.lua', 'akacross/functions.lua', 'akacross/imgui_funcs.lua',
     'akacross/hotkeys.lua', 'akacross/interface.lua', 'akacross/keybinds.lua', 'akacross/player.lua',
     'akacross/render.lua', 'akacross/rp.lua', 'akacross/scale.lua',
     'akacross/style.lua', 'akacross/textdraw.lua', 'akacross/updater.lua',
     'akacross/window.lua',
-    'hud/files.lua', 'hud/settings.lua', 'hud/widgets.lua',
+    'hud/files.lua', 'hud/settings.lua', 'hud/widgets.lua', 'hud/element_editor.lua',
+    'akacross/element_editor.lua',
 }
 
 -- BOOTSTRAP: fetch the healer itself, if the healer is what is missing.
@@ -504,6 +507,13 @@ local extra_funcs = modules.extra_funcs
 local hudWidgetsM  = modules.hudWidgetsM
 local hudSettingsM = modules.hudSettingsM
 local hudFilesM    = modules.hudFilesM
+local hudEditorM   = modules.hudEditorM
+local textEditor -- constructed after the renderer geometry and native drag locals
+
+-- The script's logger (akacross.log): errors and warnings to moonloader.log,
+-- info and above to logs\akacross.log as well, shared with the other mods.
+local logM = modules.logM
+local log = logM.setup{name = scriptName}
 
 --[[
     THE ACCENT, AND THE TITLE BAR FILL - the whole theme change for this mod.
@@ -1053,7 +1063,7 @@ do
         if raw:find('"anchors"', 1, true) then t.anchors = {} end
     end
 
-    local function report(msg) print('[hud] ' .. tostring(msg)) end
+    local report = log.scope('config').line
 
     --[[
         THE SCHEMA GATE.
@@ -1473,7 +1483,7 @@ local function resumeUpdateThread()
     if hudUpdateThread and coroutine.status(hudUpdateThread) == "suspended" then
         local success, errorMsg = coroutine.resume(hudUpdateThread)
         if not success then
-            print("Coroutine error: " .. errorMsg)
+            log.error("update thread: %s", tostring(errorMsg))
         end
     end
 end
@@ -1556,10 +1566,16 @@ function main()
             formattedAddChatMessage("Update in progress. Please wait a moment.", -1)
             return
         end
-        -- `/hud render` says what is drawing and what it resolved, and
-        -- `/hud td [filter]` dumps the server's textdraws in the form the
+        -- `/hud render` says what is drawing and what it resolved,
+        -- `/hud log` sets what reaches chat, and `/hud td [filter]` dumps the server's textdraws in the form the
         -- SERVERS table wants. Everything else is the menu, which is what
         -- /hud has always done.
+        -- `/hud log [level|area]`: what hud shows in chat (akacross.log)
+        local logArgs = arg and arg:match('^%s*[Ll][Oo][Gg]%f[%A]%s*(.-)%s*$')
+        if logArgs then
+            log.reply(logArgs, '/hud log')
+            return
+        end
         if arg and arg:lower():match('^%s*render%s*$') then
             renderReport()
             return
@@ -1572,8 +1588,7 @@ function main()
         menu.settings[0] = not menu.settings[0]
     end)
 
-    print(('[HUD] ready - /hud, /hud render, /hud td (menu: %s)')
-        :format(keybindsM.bindLabel(Keybinds.Menu)))
+    log.info("ready - /hud, /hud render, /hud td, /hud log (menu: %s)", keybindsM.bindLabel(Keybinds.Menu))
 
     -- Download Icons and Initialize HUD
     downloadFiles(generateIconUrls(), function(result)
@@ -1869,7 +1884,7 @@ local function hudDrawPass()
 
     renderElements()
 
-    if menu.settings[0] then
+    if menu.settings[0] and not (textEditor and textEditor:standalone()) then
         local anchors = hud.anchors
         for i = 1, #anchors do
             drawM.box(anchors[i].x, anchors[i].y, ANCHOR_HANDLE, ANCHOR_HANDLE, -1)
@@ -2169,19 +2184,16 @@ function adoptProfile(profile)
     if known then
         local entry = SERVERS[profile.id]
         if entry.verified then
-            print(('[HUD] server: %s (%s) - server textdraw overrides active')
-                :format(profile.name, profile.id))
+            log.info("server: %s (%s) - server textdraw overrides active", profile.name, profile.id)
         else
             -- Said plainly, because the alternative is a user concluding the
             -- feature is broken when what is actually wrong is one table.
-            print(('[HUD] server: %s (%s) - the textdraw signatures for this server are UNVERIFIED')
-                :format(profile.name, profile.id))
-            print('[HUD] run /hud td here and the dump can be turned into a working profile')
+            log.warn("server: %s (%s) - the textdraw signatures for this server are UNVERIFIED; "
+                .. "run /hud td here and the dump can be turned into a working profile", profile.name, profile.id)
         end
         srvTextDraws()
     elseif profile then
-        print(('[HUD] server: %s - no textdraw overrides for it, leaving the server HUD alone')
-            :format(profile.name))
+        log.info("server: %s - no textdraw overrides for it, leaving the server HUD alone", profile.name)
     end
 end
 
@@ -2194,7 +2206,7 @@ end
     on while a mod that needs it goes without.
 ]]
 if rpM and rpM.setup then
-    rpM.setup{script = scriptName, claims = false, log = function(msg) print('[HUD] ' .. tostring(msg)) end}
+    rpM.setup{script = scriptName, claims = false, log = log.scope('rp').line}
 end
 
 --[[
@@ -2517,6 +2529,8 @@ local MENU_ICONS = {
     "KEYBOARD", "SLIDERS",
     -- element list
     "HEART", "SHIELD", "PERSON_RUNNING", "CAR", "MASK_SNORKEL", "GUN",
+    -- on-screen text editor
+    "ALIGN_LEFT", "ALIGN_CENTER", "ALIGN_RIGHT",
     -- header card and footer
     "CIRCLE_CHECK", "CIRCLE_XMARK", "FLOPPY_DISK", "ARROW_ROTATE_LEFT", "XMARK",
 }
@@ -2655,7 +2669,11 @@ imgui.OnInitialize(function()
     if cursorM and cursorM.setup then
         cursorM.setup({
             guards = {spawned = false, playing = false},
-            log = function(msg) print(msg) end
+            log = log.scope('cursor').line
+        })
+        cursorM.register('hud:textEditor', {
+            condition = function() return textEditor and textEditor:standalone() end,
+            cursor = true, input = true, lock = false,
         })
         cursorM.attach(settingsFrame)
         windows:attachCursor(cursorM, scriptName)
@@ -2695,6 +2713,7 @@ local function enabledCount()
 end
 
 hudSettingsM.setup{
+    editTextOnScreen = function() textEditor:open() end,
     Spec = Spec,
     hud = hud,
     settings = settings,
@@ -2944,7 +2963,7 @@ windows:add(MENU_TITLE, {
         if not ok then
             drawFails = drawFails + 1
             if drawFails <= 3 then
-                print(('[HUD] settings window error: %s'):format(tostring(err)))
+                log.error("settings window error: %s", tostring(err))
             end
         end
 
@@ -3035,7 +3054,7 @@ function applyMenuSettings()
     if keybindsM.noneBound(Keybinds) then
         restoreDefaultKeybinds()
         Config.saveKeybinds()   -- so the repair survives even a crash-unload
-        print('[HUD] every keybind was empty; restored the defaults')
+        log.warn("every keybind was empty; restored the defaults")
     end
 end
 
@@ -3059,7 +3078,7 @@ end
 settingsFrame = imgui.OnFrame(
     function()
         return not terminating
-            and (menu.settings[0] or notification.HasActiveNotifications())
+            and (menu.settings[0] or (textEditor and textEditor:standalone()) or notification.HasActiveNotifications())
     end,
     function()
         if uiScaleDirty then
@@ -3076,6 +3095,7 @@ settingsFrame = imgui.OnFrame(
         mousePos.x, mousePos.y = getCursorPos()
         notification.RenderNotifications()
         windows:render()
+        if textEditor then textEditor:render() end
         notification.RenderModalNotifications()
     end)
 
@@ -3119,7 +3139,7 @@ pollKeybinds = keybindsM.poller(Keybinds, keyFunctions, {
             and checkChatDialogScoreboardConsolePause(true, true, true, true, true)
     end,
     report = function(name, err)
-        print(('[HUD] bind %s error: %s'):format(name, tostring(err)))
+        log.error("bind %s error: %s", name, tostring(err))
     end,
 })
 
@@ -3937,6 +3957,24 @@ end
 
 local dragging = nil        -- {apply = function(x, y)}
 local movingAnchor = nil    -- an anchor following the cursor until the next click
+
+local editorAccent = imgui.ImVec4(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+textEditor = hudEditorM.new{
+    Spec = Spec, hud = hud, defaults = hud_defaultSettings,
+    partPosition = partPosition, partHitBox = partHitBox, textPartValue = textPartValue,
+    createFont = function(element, part) return createFont(element, part) end,
+    settingsOpen = function() return menu.settings[0] end,
+    setSettingsOpen = function(open) menu.settings[0] = open end,
+    beforeOpen = function() dragging, movingAnchor = nil, nil end,
+    accent = function() return editorAccent end,
+    scale = scaleM.f,
+    icon = function(name) local glyph = icon(name); return glyph ~= '?' and glyph or nil end,
+    log = log.scope('textEditor').warn,
+}
+-- Registered after the Settings closer: the editor gets first refusal.
+windowM.addEscape(function() return textEditor:escapeArmed() end,
+                  function() textEditor:escape() end)
+windowM.addContent(function() return textEditor:standalone() and windowM.LAYER_WINDOW or nil end)
 
 --- Put an anchor into follow-the-cursor mode, or take it back out and undo.
 function toggleAnchorMove(anchor)
