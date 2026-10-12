@@ -1,7 +1,7 @@
 -- HUD text/config adapter. Geometry comes from the active renderer in hud.lua.
 -- new{Spec,hud,defaults,partPosition,partHitBox,textPartValue,createFont,...}
 -- forwards the shared editor's optional lifecycle/theme callbacks unchanged.
-local M = { _VERSION = '0.1.0' }
+local M = { _VERSION = '0.1.1' }  -- 0.1.1: items are `shown` (hud draws a switched-off text part while the editor is up)
 local shared = require('akacross.element_editor')
 local FLAGS = {{'bold', 'Bold'}, {'italics', 'Italic'}, {'border', 'Border'}, {'shadow', 'Shadow'}}
 local function fontSpec(part)
@@ -42,7 +42,9 @@ function M.new(ctx)
                         for _, f in ipairs(FLAGS) do flags[#flags + 1] = {key = f[1], label = f[2], value = c.flags[f[1]] == true} end
                         items[#items + 1] = {
                             key = spec.key .. '.' .. part.name, label = spec.label .. ' / ' .. part.label,
-                            text = value ~= nil and tostring(value) or '', enabled = c.enabled,
+                            -- shown: hud.lua draws a switched-off part's text while
+                            -- the editor is up (placingHud), so it is boxed and tagged
+                            text = value ~= nil and tostring(value) or '', enabled = c.enabled, shown = true,
                             position = {x = x, y = y},
                             bounds = left and {left = left, top = top, width = width, height = height} or nil,
                             align = c.align, font = c.font, size = c.size, flags = flags,

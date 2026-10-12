@@ -39,7 +39,7 @@
     it is also simply forced here - the entry holds both tables as locals.
 ]]
 
-local M = { _VERSION = '0.1.2' }
+local M = { _VERSION = '0.1.5' }  -- 0.1.5: Renderer > Match refresh rate; 0.1.4: switched off reads as shown only while placing; 0.1.3: the server picker lists Horizon only (Paraiso dropped)
 
 local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
@@ -115,6 +115,9 @@ local TIP = {
                'this; the game renderer draws square corners and ignores it.',
     imguiRenderer = 'Draws the bars, icons, stars and text through ImGui instead of the\n' ..
                     'game renderer: smoothed edges and proper transparency.',
+    matchRefresh = "Redraw the HUD at your monitor's refresh rate instead of 60 times a second.\n" ..
+                   'Smoother draining bars (sprint, breath) on a 120 or 144 Hz screen, for a\n' ..
+                   'little frame time. No difference on a 60 Hz screen.',
     originalHud = "Show the game's own HUD underneath this one. Off is the point of\n" ..
                   'the mod; on is useful while positioning.',
 }
@@ -195,7 +198,9 @@ local function statusLine()
     if statusCache.countKey ~= countKey or statusCache.rendKey ~= rendKey then
         statusCache.countKey, statusCache.rendKey = countKey, rendKey
         if not hud.toggle then
-            statusCache.text = 'Switched off - nothing is being drawn'
+            -- this card is only drawn while the window is open, and the HUD
+            -- then shows its demo values to be placed by
+            statusCache.text = 'Switched off - shown while this window is open, to place it'
         elseif count == 0 then
             statusCache.text = 'Every element is switched off'
         else
@@ -684,6 +689,10 @@ function M.renderRenderer()
         imgui.TextDisabled('ImGui renderer unavailable (akacross.draw_imgui did not load)')
     end
 
+    -- either renderer: how often the HUD is recorded (hudRefresh in hud.lua)
+    checkbox('Match refresh rate', settings, 'matchRefresh')
+    help(TIP.matchRefresh)
+
     style.section("The game's own HUD")
     if checkbox('Original HUD', hud, 'defaultHud') then
         ctx.displayHud(hud.defaultHud)
@@ -797,12 +806,12 @@ end
     The tab edits ONE server's rows at a time, and says which.
 
     It follows the detected server, so joining Horizon puts you on Horizon's
-    layout with nothing to click. The picker is there because the two layouts
-    are separate config tables and you cannot drag Paraiso's logo into place
-    from Horizon - and because the server is unknown in single player, which is
-    where people set this up.
+    layout with nothing to click. The picker is there because each server's
+    layout is its own config table, so one cannot be dragged into place from
+    another - and because the server is unknown in single player, which is
+    where people set this up. Horizon is the only one with overrides today.
 ]]
-local SERVER_LABELS = {hrp = 'Horizon', prp = 'Paraiso'}
+local SERVER_LABELS = {hrp = 'Horizon'}
 
 local function serverPicker()
     local list = ctx.servers and ctx.servers() or {}

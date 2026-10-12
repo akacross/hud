@@ -28,7 +28,7 @@
     which is why no spec carries one.
 ]]
 
-local M = { _VERSION = '0.1.1' }
+local M = { _VERSION = '0.1.2' }  -- 0.1.2: the update prompt and controls moved to akacross.update_ui
 
 local imgui  = require('akacross.mimgui')
 local scaleM = require('akacross.scale')
@@ -66,7 +66,7 @@ local prompts = {
     update = {},
 }
 
-local ORDER = {'add', 'open', 'copy', 'rename', 'delete', 'update'}
+local ORDER = {'add', 'open', 'copy', 'rename', 'delete'}
 
 -- Which prompt the modal should show. nil means no modal.
 local active = nil
@@ -238,12 +238,6 @@ local SPECS = {
             M.markDirty()
         end,
     },
-    update = {
-        title = 'Update',
-        heading = 'Do you want to update this script?',
-        confirmLabel = 'Update',
-        confirm = function() ctx.updateScript() end,
-    },
 }
 
 --[[
@@ -360,17 +354,7 @@ function M.renderFiles()
     style.section('Startup')
     checkbox('Auto-save on exit', settings, 'autosave')
     tooltip('Writes the configuration when the game closes.')
-    imgui.SameLine()
-    checkbox('Check for updates', settings, 'checkForUpdates')
-    tooltip('Checks for a new version when the game starts.')
-
-    imgui.Spacing()
-    if imgui.Button('Check for update now', imgui.ImVec2(sf(180), 0)) then
-        ctx.checkForUpdate()
-    end
-    imgui.SameLine()
-    checkbox('Beta channel', settings, 'beta')
-    tooltip('Take updates from the beta branch instead of the release branch.')
+    -- the update controls are the Interface tab's (akacross.update_ui)
 end
 
 return M

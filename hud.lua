@@ -1,10 +1,58 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.49")
-script_author("akacross")
-script_url("https://akacross.net/")
+script_version("1.4.50")
+script_authors("akacross")
+script_url("https://gitlab.com/akacross/hud")
+
+-- Profiler first (akacross.perf): it has to see every wait() and event handler
+-- this script registers. Inert until /perf turns it on for every mod at once.
+do local ok, perf = pcall(require, 'akacross.perf'); if ok then perf.setup{env = getfenv(1)} end end
 
 local changelog = {
+    ["1.4.50"] = {
+        "Paraiso is no longer supported. Unity Roleplay is recognised; its own on-screen text is left alone until it has been captured with /hud td",
+        "Repairing a missing file now restores this release's own copy (pinned to its tag) instead of whatever the main branch holds, so a repair can no longer install an update you did not ask for",
+        "The repair list covers every file the release ships - the toast and UI libraries were missing from it",
+        "Settings save themselves two seconds after you stop changing them, and on quit - the HUD file too while Auto-save is on",
+        "A config file of an old layout is kept as <name>.schema<N>.json instead of <name>.v1.bak; a wrongly typed value goes back to its default instead of breaking the menu",
+        "Updates are offered, never installed on their own: Interface tab > Updates shows what an update would download, and /hud update installs it. Checking at startup is off by default; your Beta choice is kept",
+        "Weapon icons and the icon atlas are fetched again when missing or republished, not only when missing",
+        "The HUD costs far less per frame: its elements redraw 60 times a second instead of every frame, and every frame while you drag them in the editor",
+        "Menus and on-screen panels redraw only when something changes or you use them, which leaves more frames for the game; /perf shows what every akacross mod costs per frame",
+        "A key you have just bound no longer fires on the same press that bound it",
+        "Closing the game no longer releases graphics objects into a device that is shutting down (a crash on exit)",
+        "The menu follows the UI scale from the start: its text drew at full size whatever the scale (cut-off labels, overlapping columns, icons too small beside the text) until you pressed Apply, and again after every restart",
+        "The HUD's elements move only while you edit the layout (Interface tab > Edit layout or Edit all mods, or /layout), each outlined; opening the settings window no longer makes them movable. The Anchors tab's move buttons work as before",
+        "Editing the layout from any mod shows every HUD element with sample values, as the settings window does; the HUD also shows while it is switched off, so you can place it",
+        "A part you have switched off - text, bar, weapon icon or stars - shows too while you place the HUD, with sample values (grey outline; \"(hidden)\" in the text editor), and can be dragged",
+        "Renderer > Match refresh rate (off by default): the HUD redraws at your monitor's refresh rate instead of 60 times a second, so draining bars move smoothly on a faster screen",
+        "The server's own HUD text you have switched off (turf, wristwatch, logo, HP bar and readouts) also shows at its place while you place the HUD; a readout switched back on shows its number at once instead of after the next change",
+        "/hud version shows this list",
+    },
+    ["1.4.49"] = {
+        "Edit Text On Screen in the Elements tab: drag and edit the HUD's text elements where they are drawn",
+        "Text elements could not be dragged on some MoonLoader builds (a font height read as 0 was kept); fixed",
+        "A log file: /hud log chooses what reaches chat, and logs\\akacross.log keeps the rest",
+    },
+    ["1.4.48"] = {
+        "A font height of 0 is no longer kept for the life of a font (seen under Wine), which left text elements with no drag box",
+    },
+    ["1.4.47"] = {
+        "Clicks no longer pass through overlapping windows from different mods: only the window on top sees them",
+        "Mods from before the shared mimgui loader load again beside this one",
+    },
+    ["1.4.46"] = {
+        "Menus from different mods stack in one order, and a click brings a menu to the front",
+        "Settings saved by earlier versions still load under the maintained config library",
+    },
+    ["1.4.45"] = {
+        "Weapon icons load from compressed DXT5 files instead of 46 PNG decodes on the first draw; the PNGs stay as the fallback",
+        "Updates check every library against the release manifest and verify each download",
+    },
+    ["1.4.44"] = {
+        "File-handling fixes for the HUD's config and layout files",
+    },
     ["1.4.43"] = {
         "The faction badge is no longer drawn twice. If you run the separate badge mod as well, both used to draw one on top of the other; they agree on one owner now, and this HUD takes it. Unloading this script hands it straight back",
         "That only applies while the Badge row is switched on. Turn it off and the badge mod takes over, instead of being silently held down by a row that is not drawing",
@@ -142,6 +190,9 @@ local scriptPath    = thisScriptRef.path
 local scriptName    = thisScriptRef.name
 local scriptVersion = thisScriptRef.version
 local shortName     = "hud"
+local MOD_ID        = 'hud'
+local REPO_URL      = 'https://gitlab.com/akacross/hud'
+local RELEASE_REF   = 'v' .. scriptVersion
 
 -- Exit gate. Set true in onScriptTerminate so the OnFrame draw callback stops
 -- before the D3D teardown. docs/CRASH_ANALYSIS.md step 0 (the #7/#8/#9 family):
@@ -229,9 +280,10 @@ local DEPENDENCIES = {
     -- The refcounted cursor owner, shared with autobind, autologin and
     -- reports. OPTIONAL: without it the frames fall back to mimgui's own
     -- handling, which is what this script did before.
-    {name = 'akacross.cursor',      var = 'cursorM', required = false},
+    {name = 'akacross.cursor',      var = 'cursorM'},
     {name = 'akacross.notifications', var = 'notification'},
     {name = 'akacross.log', var = 'logM'},
+    {name = 'akacross.commands', var = 'cmdM'},   -- chat commands, handed back on terminate
     -- The config registry, and the JSON layer under it. REQUIRED: without them
     -- nothing loads or persists, and a HUD that silently forgets where you put
     -- everything is worse than one that says why.
@@ -249,8 +301,9 @@ local DEPENDENCIES = {
         tab in six mods now.
     ]]
     {name = 'akacross.window',      var = 'windowM'},
+    {name = 'akacross.app',         var = 'appM'},
     {name = 'akacross.style',       var = 'styleM'},
-    {name = 'akacross.keybinds',    var = 'keybindsM'},
+    {name = 'akacross.hotkeys',     var = 'hotkeysM'},   -- the bind set (editor: akacross.keybinds)
     {name = 'akacross.interface',   var = 'interfaceM'},
     -- keycheck and checkChatDialogScoreboardConsolePause, published into _G by
     -- install_globals() below. The keybind poll cannot run without them.
@@ -284,10 +337,11 @@ local DEPENDENCIES = {
         to still work alone - claims resolves everything to owned in that case,
         which is the right answer for the only script running.
     ]]
-    {name = 'akacross.claims',      var = 'claimsM', required = false},
+    {name = 'akacross.claims',      var = 'claimsM'},
     -- The version check and the staged self-update, which hud and reports had
     -- each grown a subtly different copy of.
     {name = 'akacross.updater',     var = 'updaterM'},
+    {name = 'akacross.update_ui',   var = 'updateUiM'},
     -- vkeys is akacross.keybinds' own dependency, listed so a missing copy is
     -- reported here by name rather than surfacing inside that module.
     {name = 'vkeys'},
@@ -353,9 +407,56 @@ local ASSETS = {
             url = 'https://gitlab.com/akacross/assets/-/raw/main/hud_weapons.png',
         },
     },
+    -- the native renderer's per-icon files (it cannot sample an atlas cell);
+    -- literal, one per line, because the generator reads them from the file
+    {path = 'hud/weapons/0.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/0.dds', fallback = {path = 'hud/weapons/0.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/0.png'}},
+    {path = 'hud/weapons/1.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/1.dds', fallback = {path = 'hud/weapons/1.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/1.png'}},
+    {path = 'hud/weapons/2.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/2.dds', fallback = {path = 'hud/weapons/2.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/2.png'}},
+    {path = 'hud/weapons/3.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/3.dds', fallback = {path = 'hud/weapons/3.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/3.png'}},
+    {path = 'hud/weapons/4.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/4.dds', fallback = {path = 'hud/weapons/4.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/4.png'}},
+    {path = 'hud/weapons/5.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/5.dds', fallback = {path = 'hud/weapons/5.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/5.png'}},
+    {path = 'hud/weapons/6.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/6.dds', fallback = {path = 'hud/weapons/6.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/6.png'}},
+    {path = 'hud/weapons/7.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/7.dds', fallback = {path = 'hud/weapons/7.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/7.png'}},
+    {path = 'hud/weapons/8.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/8.dds', fallback = {path = 'hud/weapons/8.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/8.png'}},
+    {path = 'hud/weapons/9.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/9.dds', fallback = {path = 'hud/weapons/9.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/9.png'}},
+    {path = 'hud/weapons/10.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/10.dds', fallback = {path = 'hud/weapons/10.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/10.png'}},
+    {path = 'hud/weapons/11.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/11.dds', fallback = {path = 'hud/weapons/11.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/11.png'}},
+    {path = 'hud/weapons/12.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/12.dds', fallback = {path = 'hud/weapons/12.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/12.png'}},
+    {path = 'hud/weapons/13.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/13.dds', fallback = {path = 'hud/weapons/13.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/13.png'}},
+    {path = 'hud/weapons/14.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/14.dds', fallback = {path = 'hud/weapons/14.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/14.png'}},
+    {path = 'hud/weapons/15.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/15.dds', fallback = {path = 'hud/weapons/15.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/15.png'}},
+    {path = 'hud/weapons/16.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/16.dds', fallback = {path = 'hud/weapons/16.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/16.png'}},
+    {path = 'hud/weapons/17.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/17.dds', fallback = {path = 'hud/weapons/17.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/17.png'}},
+    {path = 'hud/weapons/18.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/18.dds', fallback = {path = 'hud/weapons/18.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/18.png'}},
+    {path = 'hud/weapons/22.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/22.dds', fallback = {path = 'hud/weapons/22.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/22.png'}},
+    {path = 'hud/weapons/23.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/23.dds', fallback = {path = 'hud/weapons/23.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/23.png'}},
+    {path = 'hud/weapons/24.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/24.dds', fallback = {path = 'hud/weapons/24.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/24.png'}},
+    {path = 'hud/weapons/25.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/25.dds', fallback = {path = 'hud/weapons/25.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/25.png'}},
+    {path = 'hud/weapons/26.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/26.dds', fallback = {path = 'hud/weapons/26.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/26.png'}},
+    {path = 'hud/weapons/27.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/27.dds', fallback = {path = 'hud/weapons/27.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/27.png'}},
+    {path = 'hud/weapons/28.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/28.dds', fallback = {path = 'hud/weapons/28.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/28.png'}},
+    {path = 'hud/weapons/29.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/29.dds', fallback = {path = 'hud/weapons/29.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/29.png'}},
+    {path = 'hud/weapons/30.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/30.dds', fallback = {path = 'hud/weapons/30.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/30.png'}},
+    {path = 'hud/weapons/31.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/31.dds', fallback = {path = 'hud/weapons/31.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/31.png'}},
+    {path = 'hud/weapons/32.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/32.dds', fallback = {path = 'hud/weapons/32.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/32.png'}},
+    {path = 'hud/weapons/33.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/33.dds', fallback = {path = 'hud/weapons/33.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/33.png'}},
+    {path = 'hud/weapons/34.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/34.dds', fallback = {path = 'hud/weapons/34.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/34.png'}},
+    {path = 'hud/weapons/35.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/35.dds', fallback = {path = 'hud/weapons/35.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/35.png'}},
+    {path = 'hud/weapons/36.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/36.dds', fallback = {path = 'hud/weapons/36.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/36.png'}},
+    {path = 'hud/weapons/37.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/37.dds', fallback = {path = 'hud/weapons/37.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/37.png'}},
+    {path = 'hud/weapons/38.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/38.dds', fallback = {path = 'hud/weapons/38.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/38.png'}},
+    {path = 'hud/weapons/39.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/39.dds', fallback = {path = 'hud/weapons/39.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/39.png'}},
+    {path = 'hud/weapons/40.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/40.dds', fallback = {path = 'hud/weapons/40.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/40.png'}},
+    {path = 'hud/weapons/41.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/41.dds', fallback = {path = 'hud/weapons/41.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/41.png'}},
+    {path = 'hud/weapons/42.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/42.dds', fallback = {path = 'hud/weapons/42.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/42.png'}},
+    {path = 'hud/weapons/43.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/43.dds', fallback = {path = 'hud/weapons/43.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/43.png'}},
+    {path = 'hud/weapons/44.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/44.dds', fallback = {path = 'hud/weapons/44.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/44.png'}},
+    {path = 'hud/weapons/45.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/45.dds', fallback = {path = 'hud/weapons/45.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/45.png'}},
+    {path = 'hud/weapons/46.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/46.dds', fallback = {path = 'hud/weapons/46.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/46.png'}},
+    {path = 'hud/weapons/47.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/47.dds', fallback = {path = 'hud/weapons/47.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/47.png'}},
+    {path = 'hud/weapons/48.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/48.dds', fallback = {path = 'hud/weapons/48.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/48.png'}},
 }
 
-local LIB_URL = ("https://gitlab.com/akacross/%s/-/raw/main/lib/"):format(scriptName)
 local OWN_FILES = {
     'akacross/overlay_client.lua', 'akacross/overlay_host.lua',
     'akacross/overlay_queue.lua', 'akacross/overlay_painter.lua',
@@ -371,14 +472,27 @@ local OWN_FILES = {
     'akacross/window.lua',
     'hud/files.lua', 'hud/settings.lua', 'hud/widgets.lua', 'hud/element_editor.lua',
     'akacross/element_editor.lua',
+    'akacross/overlay_toasts.lua', 'akacross/ui.lua',
+    'akacross/app.lua',
+    'akacross/update_ui.lua',
+    'akacross/commands.lua',
+    'akacross/perf.lua', 'akacross/perf_host.lua',   -- /perf, every mod at once
 }
 
--- BOOTSTRAP: fetch the healer itself, if the healer is what is missing.
--- deps.selfHeal repairs lib/, and it lives in lib/akacross/deps.lua, so it is
--- the one file it cannot restore - and it is exactly the file a partial
--- extraction drops. This native-only stage then reloads. It is the only
--- part that cannot be shared, because it is what makes the shared thing
--- loadable. See lib/akacross/deps.lua.
+-- ---------------------------------------------------------------------------
+-- Bootstrap (BOOT-2/3): the same bytes in every mod - only the identity locals
+-- (MOD_ID, REPO_URL, RELEASE_REF), DEPENDENCIES and OWN_FILES above it differ.
+-- lib/akacross/test/entry_check.lua fails any entry whose copy has drifted.
+-- ---------------------------------------------------------------------------
+
+-- Pinned to THIS release's tag, never a branch. A repair restores the bytes the
+-- installed version shipped; fetching a missing file from main would install
+-- newer code nobody asked for, which is an update - and updates are offered,
+-- never pushed.
+local LIB_URL = REPO_URL .. '/-/raw/' .. RELEASE_REF .. '/lib/'
+
+-- Stage zero: fetch deps.lua itself when it is the file that is missing or too
+-- old to run deps.prepare. Natives only - it repairs the thing it would import.
 local function bootstrapDeps()
     if type(lua_thread) ~= 'table' or type(downloadUrlToFile) ~= 'function' then
         return false
@@ -387,12 +501,11 @@ local function bootstrapDeps()
     local probe = io.open(path, 'rb')
     local text = probe and probe:read('*a') or ''
     if probe then probe:close() end
-    -- Present AND able to run the shared entry startup (deps 0.8.0 `prepare`). An
-    -- older copy is replaced at most once per script version: the marker stops
-    -- a branch still serving the old file from being refetched every launch.
     if text:find('function deps.prepare', 1, true) then return false end
     if #text > 0 then
-        local markerDir = getWorkingDirectory() .. '\\config\\hud'
+        -- an old copy is replaced at most once per version: a tag still
+        -- serving it must not be refetched every launch
+        local markerDir = getWorkingDirectory() .. '\\config\\' .. MOD_ID
         local mf = io.open(markerDir .. '\\.depsboot', 'rb')
         local seen = mf and mf:read('*a')
         if mf then mf:close() end
@@ -402,17 +515,15 @@ local function bootstrapDeps()
         if mf then mf:write(scriptVersion); mf:close() end
     end
 
-    print('[' .. 'HUD' .. '] lib/akacross/deps.lua is ' .. (#text > 0 and 'too old' or 'missing') .. ' - fetching it, then repairing the rest')
+    print('[' .. shortName:upper() .. '] lib/akacross/deps.lua is ' .. (#text > 0 and 'too old' or 'missing') .. ' - fetching it, then repairing the rest')
     createDirectory(getWorkingDirectory() .. '\\lib')
     createDirectory(getWorkingDirectory() .. '\\lib\\akacross')
     local staging = path .. '.new'
     os.remove(staging)
     downloadUrlToFile(LIB_URL .. 'akacross/deps.lua', staging, function(_, status)
-        -- Reload rather than continue: everything below this point has already
-        -- decided what deps is.
         if status == 6 then
             lua_thread.create(function()
-                wait(750)   -- settle: status 6 fires before the handle closes
+                wait(750)   -- status 6 fires before the handle closes
                 if not loadfile(staging) then os.remove(staging) return end
                 os.remove(path)
                 if not os.rename(staging, path) then
@@ -435,47 +546,40 @@ if bootstrapDeps() then
     return
 end
 
---[[
-    Everything after the stage-zero fetch is shared by deps.prepare. Only the
-    release data remains here: dependencies, URLs, paths, version and reload.
-]]
+-- Everything after stage zero is deps.prepare: sync against this release's
+-- manifest (fetched once when absent), self-heal missing files, then load
+-- DEPENDENCIES in order. `repairing` means a download is under way and the
+-- script reloads when it lands, so this instance parks.
 local okDeps, deps = pcall(require, 'akacross.deps')
 if not (okDeps and type(deps) == 'table' and deps.prepare) then
-    print('[HUD] cannot start - lib/akacross/deps.lua is unavailable')
+    print('[' .. shortName:upper() .. '] cannot start - lib/akacross/deps.lua is unavailable')
     return
 end
 local modules, depReport, repairing = deps.prepare{
-    label        = 'HUD',
-    mod          = 'hud',
+    label        = shortName:upper(),
+    mod          = MOD_ID,
     version      = scriptVersion,
-    manifestUrls = {
-        'https://gitlab.com/akacross/hud/-/raw/main/lib/hud/manifest.lua',
-        'https://gitlab.com/akacross/hud/-/raw/v' .. scriptVersion .. '/lib/hud/manifest.lua',
+    manifestUrls = {   -- this version's manifest only; deps rejects any other version
+        LIB_URL .. MOD_ID .. '/manifest.lua',
     },
     files        = OWN_FILES,
     baseUrl      = LIB_URL,
-    markerDir    = getWorkingDirectory() .. '\\config\\hud',
-    reinstallUrl = 'https://gitlab.com/akacross/hud/-/releases',
+    markerDir    = getWorkingDirectory() .. '\\config\\' .. MOD_ID,
+    reinstallUrl = REPO_URL .. '/-/releases',
     reload       = function() thisScriptRef:reload() end,
     dependencies = DEPENDENCIES,
-    loadOptions  = {globals = true},
 }
 if repairing then
     function main() wait(-1) end
     return
 end
-
---[[
-    The caller has to return; a module cannot abort the chunk that required it.
-    deps.load has already installed a main() that says why in chat once SA-MP
-    is up.
-
-    This is a BEHAVIOUR CHANGE from the old loader, which recorded the failure
-    and carried on into a script that could not work - so a missing mimgui
-    surfaced as "attempt to index a nil value" somewhere around the menu rather
-    than as its own name.
-]]
+-- deps.load has already printed what is missing and installed a main() that
+-- repeats it in chat; a module cannot abort the chunk that required it.
 if not depReport.ok then return end
+
+-- hud's body reads its modules as bare globals - deps.load's `globals` option,
+-- applied here so the bootstrap block above stays the shared one.
+for var, mod in pairs(modules) do _G[var] = mod end
 
 -- Dynamically set script dependencies based on loaded modules
 script_dependencies(table.unpack(depReport.loaded))
@@ -499,9 +603,17 @@ script_dependencies(table.unpack(depReport.loaded))
 ]]
 local playerM     = modules.playerM
 local updaterM    = modules.updaterM
+local updateUiM   = modules.updateUiM
+-- The release (akacross.updater), made with the update section below; main(),
+-- /hud and the config set reach it through this.
+local release
 local windowM     = modules.windowM
+local appM        = modules.appM
 local styleM      = modules.styleM
-local keybindsM   = modules.keybindsM
+local hotkeysM    = modules.hotkeysM
+-- The bind set (akacross.hotkeys) and its actions: made with the Keybinds table
+-- further down, used by main() and onWindowMessage up here.
+local bindSet, keyFunctions
 local interfaceM  = modules.interfaceM
 local extra_funcs = modules.extra_funcs
 local hudWidgetsM  = modules.hudWidgetsM
@@ -513,6 +625,7 @@ local textEditor -- constructed after the renderer geometry and native drag loca
 -- The script's logger (akacross.log): errors and warnings to moonloader.log,
 -- info and above to logs\akacross.log as well, shared with the other mods.
 local logM = modules.logM
+local cmdM = modules.cmdM
 local log = logM.setup{name = scriptName}
 
 --[[
@@ -543,17 +656,11 @@ local log = logM.setup{name = scriptName}
     autobind's accent is a USER SETTING - the shared module owns the role split,
     not the hue.
 
-    TITLEBAR_FILL is the second argument. window 0.3.0's default onTitleBar lets
-    the bar fill default to the ACTIVE ACCENT, which renders as a solid cyan
-    strip; the look this matches puts the dark panel colour there and keeps the
-    accent for things that are actually live.
-
-    NOTE the requires: this block sits above hud's `imgui` binding, so ImVec4 is
-    reached through the module rather than a local that does not exist yet.
+    The title bar is the dark panel colour (#1A2029, akacross.app's default)
+    with the accent kept for things that are actually live.
 ]]
 local ACCENT = {0x3A / 255, 0xCF / 255, 0xDE / 255}   -- autofps cyan #3ACFDE
 local ACCENT_DIM = {0x1C / 255, 0x6E / 255, 0x78 / 255}      -- the resting fill, #1C6E78
-local TITLEBAR_FILL = require('akacross.mimgui').ImVec4(0x1A / 255, 0x20 / 255, 0x29 / 255, 1.0)
 
 -- Encoding
 encoding.default = 'CP1251'
@@ -686,11 +793,7 @@ local settings_defaultSettings = {
     -- loader refuses anything that does not. See the Config block.
     version = SCHEMA_VERSION,
     JsonFile = 'hud.json',
-    checkForUpdates = false,
-    updateInProgress = false,
-    lastVersion = "Unknown",
     autosave = false,
-    beta = false,
     -- Which of akacross.draw's backends draws the HUD. A NAME rather than a
     -- boolean: `drawM.list()` is what is actually installed, and a third
     -- renderer should not need this key to change shape.
@@ -710,6 +813,10 @@ local settings_defaultSettings = {
     -- two to be the thing that changes that.
     windowX = -1,
     windowY = -1,
+    -- Record the HUD at the monitor's refresh rate instead of 60 times a
+    -- second (hudRefresh). Off by default: the bars and numbers change in
+    -- steps, and only the draining ones (sprint, breath) move in between.
+    matchRefresh = false,
 }
 
 -- =========================================================================
@@ -927,9 +1034,9 @@ local hud_defaultSettings = {
         server.
 
         ONE TABLE PER SERVER, not one shared table, and that is deliberate.
-        The two servers draw the same seven things in different PLACES, so a
-        single set of coordinates cannot be right on both - a logo x of 635.7
-        is the top-right corner on Paraiso and past the edge of Horizon's.
+        Servers draw the same seven things in different PLACES, so a single
+        set of coordinates cannot be right on two - a logo x of 635.7 was the
+        top-right corner on Paraiso and is past the edge of Horizon's.
         Sharing them would mean re-dragging every row each time you switch
         servers, and losing the other server's layout when you did.
 
@@ -941,17 +1048,6 @@ local hud_defaultSettings = {
         wristwatch = {enabled = false, x = 577, y = 24, color = 4294967295},
         logo      = {enabled = true, custom = false, text = 'akacross.net',
                      x = 562.0, y = 3.0, color = 4294967295},
-        hpBar     = {enabled = false, color1 = 4278190080,
-                     color2 = 4284091408, color3 = 4290058273},
-        hpText    = {enabled = false, color = 4294967295},
-        armorText = {enabled = false, color = 4294967295},
-    },
-    prp = {
-        turf      = {enabled = false, x = 86,  y = 434},
-        turfOwner = {enabled = false, x = 86,  y = 423, color = 4294967295},
-        wristwatch = {enabled = false, x = 577, y = 24, color = 4294967295},
-        logo      = {enabled = true, custom = false, text = 'akacross.net',
-                     x = 635.7, y = 3.0, color = 4294967295},
         hpBar     = {enabled = false, color1 = 4278190080,
                      color2 = 4284091408, color3 = 4290058273},
         hpText    = {enabled = false, color = 4294967295},
@@ -1017,12 +1113,13 @@ local hud_defaultSettings = {
     script's main chunk is one function. See the note on CLR/SZ/SERVERS.
 ]]
 local Config = {}
+local cfg   -- config/hud/: settings.json + keybinds.json (the HUD layout file is Config's hudSet)
 do
     local okConfig, configM = pcall(require, 'akacross.config')
     if not (okConfig and type(configM) == 'table' and configM.open) then configM = nil end
     Config.available = configM ~= nil
 
-    local settingsSet, hudSet
+    local hudSet
 
     local function deepCopy(value)
         if type(value) ~= 'table' then return value end
@@ -1066,51 +1163,12 @@ do
     local report = log.scope('config').line
 
     --[[
-        THE SCHEMA GATE.
-
-        Read straight off the raw file, BEFORE cjc merges anything, because
-        that is the only moment the file's own version is visible: the load
-        applies the defaults first, and those carry the current version, so a
-        check made afterwards is reading its own answer.
-
-        Both encodings are matched. cjc writes `"version":["number",2]`; the
-        hand-written saver this script used before 1.4.37 wrote scalars bare,
-        and although such a file can never pass the gate, matching its shape
-        means a bare `"version":2` from any other writer is still understood.
+        THE SCHEMA GATE is akacross.config's now (0.4.0): both files carry
+        `version`, read off the raw bytes before cjc merges anything (cjc
+        writes it as ["number", 2]), and a file below SCHEMA_VERSION - the
+        pre-1.4.37 layout cjc cannot read - is backed up as
+        <name>.schema<N>.json and never loaded; the defaults stand.
     ]]
-    local function fileSchemaVersion(raw)
-        if type(raw) ~= 'string' then return nil end
-        local value = raw:match('"version"%s*:%s*%[%s*"number"%s*,%s*(%-?%d+)')
-                   or raw:match('"version"%s*:%s*(%-?%d+)')
-        return tonumber(value)
-    end
-
-    local function readRaw(path)
-        local f = io.open(path, 'r')
-        if not f then f = io.open((path:gsub('\\', '/')), 'r') end
-        if not f then return nil end
-        local content = f:read('*a')
-        f:close()
-        return content
-    end
-
-    --[[
-        Set a pre-schema config aside instead of loading it.
-
-        NOT deleted - renamed. The data in it is not readable by this loader
-        (see the note above migrateConfig's grave), but it is the user's, and
-        an unreadable file is a different thing from a file worth destroying.
-    ]]
-    local function quarantine(path, file, found)
-        local backup = path .. '.v1.bak'
-        os.remove(backup)
-        local moved = os.rename(path, backup)
-        report(('%s is from before the per-element layout (%s); starting from the defaults%s')
-            :format(tostring(file),
-                    found and ('schema ' .. tostring(found)) or 'no schema version',
-                    moved and (', old file kept as ' .. file .. '.v1.bak') or ''))
-    end
-
     --[[
         Drop top-level keys the defaults do not have.
 
@@ -1121,7 +1179,8 @@ do
         deeper would start deleting the tail of user-grown LISTS like anchors.
     ]]
     --[[
-        `hzg`/`pgaming` -> `hrp`/`prp`.
+        `hzg` -> `hrp`. (`pgaming` went to `prp`, which went with Paraiso: a
+        saved Paraiso layout is a stale key now, and pruneUnknown drops it.)
 
         The rows themselves are unchanged - same seven, same fields - so this
         is a key rename and not a schema change, which is why the schema
@@ -1134,7 +1193,7 @@ do
         key is cleared afterwards so pruneUnknown does not report it as stale
         and so it is not written back out.
     ]]
-    local SERVER_KEY_RENAMES = {hzg = 'hrp', pgaming = 'prp'}
+    local SERVER_KEY_RENAMES = {hzg = 'hrp'}
 
     local function migrateServerKeys(target)
         local moved
@@ -1167,10 +1226,25 @@ do
         return dropped
     end
 
+    local hudDropped   -- stale keys the last load pruned, for loadHud to write out
     local function openHudSet()
         if not configM then return nil end
         hudSet = configM.open('hud', {dir = getPath('configs'), log = report})
-        hudSet:register('hud', hud, {file = settings.JsonFile, clear = clearHudLists})
+        hudSet:register('hud', hud, {
+            file = settings.JsonFile, clear = clearHudLists,
+            schema = {version = SCHEMA_VERSION, inFile = 'version', wipeBelow = SCHEMA_VERSION, migrations = {},
+                      reset = function(t) applyDefaults(t, hud_defaultSettings) end,
+                      conform = function(t)
+                          local renamed = migrateServerKeys(t)
+                          if renamed then
+                              report(('moved %s to the server-profile layout'):format(table.concat(renamed, ' and ')))
+                          end
+                          hudDropped = pruneUnknown(t, hud_defaultSettings)
+                      end},
+        })
+        -- Saved when it settles only while the player's "Auto-save" is on
+        -- (Config.pollHud); the Save button writes it either way.
+        hudSet:autosave{quiet = 2000}
         return hudSet
     end
 
@@ -1180,8 +1254,12 @@ do
         applyDefaults(settings, settings_defaultSettings)
         if not configM then return false end
 
-        settingsSet = configM.open('hud', {log = report})
-        settingsSet:register('settings', settings)
+        cfg = configM.open('hud', {log = report})
+        cfg:register('settings', settings, {
+            schema = {version = SCHEMA_VERSION, inFile = 'version', wipeBelow = SCHEMA_VERSION, migrations = {},
+                      reset = function(t) applyDefaults(t, settings_defaultSettings) end,
+                      conform = function(t) pruneUnknown(t, settings_defaultSettings) end},
+        })
         --[[
             A SET OF ITS OWN, not a key inside `settings`.
 
@@ -1196,35 +1274,23 @@ do
             the file actually names, or a bind added in a later version loads
             with no keys at all.
         ]]
-        settingsSet:register('keybinds', Keybinds, {clear = keybindsM.clearSaved})
-
-        local path = settingsSet:path('settings')
-        local raw = readRaw(path)
-        if raw and #raw > 0 then
-            local found = fileSchemaVersion(raw)
-            if not found or found < SCHEMA_VERSION then
-                quarantine(path, 'settings.json', found)
-                settingsSet:save('settings')
-                return true
-            end
-        end
-
-        settingsSet:load('settings')
-        settingsSet:load('keybinds')
-        pruneUnknown(settings, settings_defaultSettings)
+        cfg:register('keybinds', Keybinds, {clear = hotkeysM.clearSaved, schema = {version = 1}})
+        release:register(cfg)   -- config/hud/update.json
+        cfg:autosave{quiet = 2000}
+        cfg:load()
         return true
     end
 
     function Config.saveSettings()
-        if not settingsSet then return end
-        settingsSet:save('settings')
-        settingsSet:save('keybinds')
+        if not cfg then return end
+        cfg:save('settings')
+        cfg:save('keybinds')
     end
 
     --- Exposed so the entry can persist a keybind repair on its own, without
     --- also writing out a settings table the user may be mid-edit on.
     function Config.saveKeybinds()
-        if settingsSet then settingsSet:save('keybinds') end
+        if cfg then cfg:save('keybinds') end
     end
 
     --[[
@@ -1238,37 +1304,14 @@ do
         applyDefaults(hud, hud_defaultSettings)
         if not configM then return false end
 
-        local path = getPath('configs') .. tostring(settings.JsonFile)
-        local raw = readRaw(path)
-        if raw and #raw > 0 then
-            local found = fileSchemaVersion(raw)
-            if not found or found < SCHEMA_VERSION then
-                quarantine(path, settings.JsonFile, found)
-                if not openHudSet() then return false end
-                hudSet:save('hud')      -- write the defaults out under the name
-                return true
-            end
-        end
-
         if not openHudSet() then return false end
+        hudDropped = nil
         hudSet:load('hud')
 
-        -- The server rows were named after the servers themselves - `hzg`
-        -- until 1.4.37, `pgaming` after it. They are keyed by rp's profile id
-        -- now, so this carries a file written under either old name across
-        -- before pruneUnknown drops it as unknown. Field by field, and only
-        -- fields the defaults still have, so a renamed row cannot smuggle a
-        -- dead key back in.
-        local renamed = migrateServerKeys(hud)
-        if renamed then
-            report(('moved %s to the server-profile layout'):format(table.concat(renamed, ' and ')))
-        end
-
-        -- A file written by a half-way version can still be carrying keys from
-        -- the old layout; they go here rather than being written out again.
-        local dropped = pruneUnknown(hud, hud_defaultSettings)
-        if dropped then
-            report(('dropped %d stale key(s) from %s'):format(dropped, tostring(settings.JsonFile)))
+        -- migrateServerKeys and pruneUnknown ran as the schema's conform hook;
+        -- stale keys go out now rather than being written back on the next save
+        if hudDropped then
+            report(('dropped %d stale key(s) from %s'):format(hudDropped, tostring(settings.JsonFile)))
             hudSet:save('hud')
         end
         return true
@@ -1276,6 +1319,16 @@ do
 
     function Config.saveHud()
         if hudSet then hudSet:save('hud') end
+    end
+
+    -- The HUD layout file follows the player's "Auto-save": polled and flushed
+    -- only while it is on.
+    function Config.pollHud(now)
+        if hudSet and settings.autosave then hudSet:poll(now) end
+    end
+
+    function Config.flushHud()
+        if hudSet and settings.autosave then hudSet:flush() end
     end
 
     --[[
@@ -1330,7 +1383,7 @@ local assets = {
     maxVehHPIds = {427, 528, 601},
     -- badgeNames lived here as nine signed ARGB ints. akacross.badges owns the
     -- map now, per server, and carries the three Horizon entries this list
-    -- never had (PB, MW, Prisoner) plus the whole Paraiso set.
+    -- never had (PB, MW, Prisoner).
 }
 
 local cachedWeaponTextures = {}
@@ -1400,19 +1453,6 @@ local spectateData = {
 	state = false
 }
 
-local function checkForUpdates()
-    if settings.updateInProgress then
-        formattedAddChatMessage(string.format("You have successfully upgraded from Version: %s to %s", settings.lastVersion, scriptVersion), -1)
-        displayChangelog()
-        settings.updateInProgress = false
-
-        Config.saveSettings()
-    else
-        if settings.checkForUpdates then 
-            checkForUpdate() 
-        end
-    end
-end
 
 --[[
     Forward-declared: switching renderers means releasing every font and
@@ -1489,25 +1529,13 @@ local function resumeUpdateThread()
 end
 
 -- OnInitialize
---[[
-    SERVER DETECTION, retried until it lands.
-
-    sampGetCurrentServerName is only readable once the gamestate is CONNECTED,
-    which is later than this script starts, so attach() is polled rather than
-    called once. It stops being called the moment rp reports a profile - by
-    then some other mod may have detected it first, and rp shares one answer.
-
-    Guarded on the API existing: akacross.rp gained detection in 0.2.0 and an
-    install carrying an older copy must still load and run - without the
-    server overrides, but with the whole rest of the HUD.
-]]
-local DETECT_RETRY = 1.0
-local lastDetect = 0
+-- Server detection is akacross.rp's: rpM.tick() in main() attaches the profile,
+-- and rpM.onProfile(adoptProfile) switches the per-server overrides.
 
 --[[
     Forward declaration. adoptProfile needs the SERVERS table, which is
-    declared with the textdraw overrides ~500 lines below; detectServer is
-    called from main(), which is defined just under this. Without the
+    declared with the textdraw overrides ~500 lines below, and the onProfile
+    listener that calls it is registered before that. Without the
     declaration the call below would resolve as a nil GLOBAL - which is the
     same shape of mistake as the one this whole change is fixing, so it is
     written out rather than left to be noticed.
@@ -1518,28 +1546,6 @@ local adoptProfile
 --- below the SERVERS table, and main() is right under this.
 local reconcileBadgeClaim
 
-local function detectServer()
-    if not (rpM and rpM.attach and rpM.detected) or rpM.detected() then return end
-    local now = os.clock()
-    if (now - lastDetect) < DETECT_RETRY then return end
-    lastDetect = now
-
-    --[[
-        ADOPT WHAT attach() RETURNS, rather than trusting the listener alone.
-
-        rp 0.2.2 fixed the case this belts-and-braces against: its default
-        profile is hrp, so on Horizon setProfile received the table it already
-        held, `changed` was false, and onProfile never fired. Everything here
-        stayed inert on one server and worked on the other.
-
-        rp is a file that can be older than this script - the self-heal
-        installs it, but an install can be mid-repair - so the entry does not
-        depend on that fix having landed. adoptProfile is idempotent, so the
-        two paths cannot fight.
-    ]]
-    local profile = rpM.attach()
-    if profile then adoptProfile(profile) end
-end
 
 function main()
     local paths = getPath(nil)
@@ -1555,27 +1561,26 @@ function main()
     -- points it at the values that were just read.
     applyMenuSettings()
 
-    repeat wait(0) until isSampAvailable()
+    -- config work above needs no SA-MP; nothing below runs without it
+    if not isSampLoaded() then return end
+    -- the SA-MP API is SAMPFUNCS' (and it needs CLEO for its opcodes)
+    if not isSampfuncsLoaded() then log.error('SAMPFUNCS (with CLEO) is required - not starting') return end
+    while not isSampAvailable() do wait(100) end
 
-    -- Check for updates 
-    checkForUpdates()
+    -- the post-update notice, then the startup check when it is turned on
+    release:start()
 
     -- Register Chat Commands
-    sampRegisterChatCommand("hud", function(arg)
-        if settings.updateInProgress then
-            formattedAddChatMessage("Update in progress. Please wait a moment.", -1)
-            return
-        end
+    cmdM.register("hud", function(params)
+        local arg = params
+        if release:command(arg) then return end   -- /hud update
         -- `/hud render` says what is drawing and what it resolved,
         -- `/hud log` sets what reaches chat, and `/hud td [filter]` dumps the server's textdraws in the form the
         -- SERVERS table wants. Everything else is the menu, which is what
         -- /hud has always done.
         -- `/hud log [level|area]`: what hud shows in chat (akacross.log)
-        local logArgs = arg and arg:match('^%s*[Ll][Oo][Gg]%f[%A]%s*(.-)%s*$')
-        if logArgs then
-            log.reply(logArgs, '/hud log')
-            return
-        end
+        local logArgs = params:match('^%s*[Ll][Oo][Gg]%f[%A]%s*(.-)%s*$')
+        if logArgs then log.reply(logArgs, '/hud log') return end
         if arg and arg:lower():match('^%s*render%s*$') then
             renderReport()
             return
@@ -1588,24 +1593,42 @@ function main()
         menu.settings[0] = not menu.settings[0]
     end)
 
-    log.info("ready - /hud, /hud render, /hud td, /hud log (menu: %s)", keybindsM.bindLabel(Keybinds.Menu))
+    log.info("ready - /hud, /hud render, /hud td, /hud log (menu: %s)", bindSet:label('Menu'))
 
-    -- Download Icons and Initialize HUD
-    downloadFiles(generateIconUrls(), function(result)
-        if result then 
-            formattedAddChatMessage("All files downloaded successfully!", -1) 
-        end
+    -- The weapon icons, then the HUD. With an installed release manifest they
+    -- are synced by HASH (deps.syncAssets, BOOT-5): missing or republished
+    -- files are fetched, the atlas included. A working copy has no manifest
+    -- and keeps the fetch-when-missing path for the per-icon files.
+    local synced = okDeps and deps.syncAssets and deps.syncAssets({
+        mod = MOD_ID,
+        log = log.scope('assets').line,
+    }, function(ok, message, count)
+        if not ok then log.warn("asset sync failed: %s", tostring(message)) end
+        if (count or 0) > 0 then formattedAddChatMessage(("Updated %d HUD asset(s)."):format(count), -1) end
         initializeHud()
     end)
+    if not synced then
+        downloadFiles(generateIconUrls(), function(result)
+            if result then
+                formattedAddChatMessage("All files downloaded successfully!", -1)
+            end
+            initializeHud()
+        end)
+    end
 
     -- Create Update Thread
     createUpdateThread()
 
+    -- a config file the schema had to reset was backed up first; say where
+    for _, note in ipairs(cfg:notes()) do formattedAddChatMessage(note, clr_YELLOW) end
+
     -- Resume Update Thread
     while true do wait(0)
+        cfg:poll(getGameTimer())
+        Config.pollHud(getGameTimer())
         resumeUpdateThread()
-        pollKeybinds()
-        detectServer()
+        bindSet:poll(keyFunctions)
+        rpM.tick()   -- server detection, once a second until a profile is known
         reconcileBadgeClaim()
     end
 end
@@ -1728,9 +1751,36 @@ function renderStar(x, y, stars, count)
     end
 end
 
---- Draw a text part, if it is on and has something to say.
+--[[
+    Placing the HUD: the settings window open, the layout edited - from this
+    mod or from any other (Edit all mods, /layout) - or the on-screen text
+    editor up. While it lasts every element is drawn, with the demo values
+    (hudValues), even the ones that only show sometimes, a text part that is
+    switched off, and the HUD itself switched off, so each can be put where it
+    belongs.
+]]
+local function placingHud()
+    return menu.settings[0] or windowM.editing() or (textEditor ~= nil and textEditor:standalone())
+end
+
+--- Whether a part draws: when it is on, and while the HUD is placed even
+--- when it is off (with its demo value), so it can be put where it will be;
+--- the outlines and the editor mark it hidden.
+local function partShown(part)
+    return part.enabled or placingHud()
+end
+
+--- The server's textdraw rows (turf, wristwatch, logo, HP bar and readouts)
+--- follow the same rule: shown at their configured place while the HUD is
+--- placed, even when switched off. hudValues re-applies them when placing
+--- starts or ends.
+local function srvRowShown(row)
+    return row.enabled or placingHud()
+end
+
+--- Draw a text part, if it is shown and has something to say.
 local function drawTextPart(key, partName, part, value)
-    if not part.enabled or value == nil then return end
+    if not partShown(part) or value == nil then return end
     local x, y = partPosition(part)
     renderFont(x, y, key, partName, value, part.color)
 end
@@ -1741,7 +1791,7 @@ local RENDER = {}
 function RENDER.bar(key, cfg)
     local value = BAR_VALUES[key][1]
     if value == nil then return end
-    if cfg.bar.enabled then
+    if partShown(cfg.bar) then
         local x, y = partPosition(cfg.bar)
         renderBar(x, y, cfg.bar, value, cfg.max)
     end
@@ -1751,7 +1801,7 @@ end
 function RENDER.weapon(key, cfg)
     local weaponId = weaponValues[1]
     if weaponId == nil then return end
-    if cfg.icon.enabled then
+    if partShown(cfg.icon) then
         local x, y = partPosition(cfg.icon)
         renderWeap(x, y, cfg.icon, weaponId, cfg.frame)
     end
@@ -1764,7 +1814,7 @@ end
 
 function RENDER.stars(key, cfg)
     local wanted = moneyWantedValues[1]
-    if wanted ~= nil and cfg.stars.enabled then
+    if wanted ~= nil and partShown(cfg.stars) then
         local x, y = partPosition(cfg.stars)
         renderStar(x, y, cfg.stars, wanted)
     end
@@ -1800,28 +1850,26 @@ end
 ]]
 local BADGE_CLAIM = 'badge.render'
 
---- Do we own the badge? True when claims is absent: a script that cannot
---- coordinate has to still work alone.
-local function ownsBadge()
-    if not claimsM then return true end
-    return claimsM.owns(BADGE_CLAIM)
-end
+-- The claim set (akacross.claims) at priority 10: hud outranks badge.lua (0)
+-- and autobind (-10). badge.render follows the Badge row (reconcileBadgeClaim).
+local BADGE_CLAIM_PRIORITY = 10
+local claimSet = claimsM.join{script = scriptName, priority = BADGE_CLAIM_PRIORITY, log = log}
 
 local VISIBLE = {
     --[[
         Not ours to draw when another script owns it - but still drawn while
-        the settings window is open, because otherwise the row cannot be
-        positioned by someone who wants it ready for when it is theirs again.
+        it is placed, because otherwise the row cannot be positioned by
+        someone who wants it ready for when it is theirs again.
     ]]
-    badge   = function(cfg) return menu.settings[0] or ownsBadge() end,
-    armor   = function(cfg) return (armorValues[1] or 0) > 0 or cfg.stayOn end,
+    badge   = function(cfg) return placingHud() or claimSet:owns(BADGE_CLAIM) end,
+    armor   = function(cfg) return placingHud() or (armorValues[1] or 0) > 0 or cfg.stayOn end,
     sprint  = function(cfg)
-        return (playerM.isSprinting() and not isCharInAnyCar(ped)) or cfg.stayOn or menu.settings[0]
+        return (playerM.isSprinting() and not isCharInAnyCar(ped)) or cfg.stayOn or placingHud()
     end,
     vehicle = function(cfg)
-        return menu.settings[0] or isCharInAnyCar(ped) or cfg.stayOn or spectateData.state
+        return placingHud() or isCharInAnyCar(ped) or cfg.stayOn or spectateData.state
     end,
-    breath  = function(cfg) return menu.settings[0] or isCharInWater(ped) or cfg.stayOn end,
+    breath  = function(cfg) return placingHud() or isCharInWater(ped) or cfg.stayOn end,
 }
 
 local function renderElements()
@@ -1884,7 +1932,11 @@ local function hudDrawPass()
 
     renderElements()
 
-    if menu.settings[0] and not (textEditor and textEditor:standalone()) then
+    -- Elements and anchors move only while the layout is edited (akacross.window:
+    -- Interface tab > Edit layout / Edit all mods, or /layout), not whenever the
+    -- menu is open - a stray click over the HUD must not shove it.
+    if (windowM.editing() or anyAnchorMoving()) and not (textEditor and textEditor:standalone()) then
+        if windowM.editing() then hudEditOutlines() end
         local anchors = hud.anchors
         for i = 1, #anchors do
             drawM.box(anchors[i].x, anchors[i].y, ANCHOR_HANDLE, ANCHOR_HANDLE, -1)
@@ -1894,7 +1946,18 @@ local function hudDrawPass()
 end
 
 drawM.central('hud:main', 100)
-drawM.attach(hudDrawPass, hudVisible)
+-- Recorded at 60 Hz: the pass only pictures values the update thread keeps
+-- (every 5 ms), and recording it every frame made ~400 small tables a frame
+-- for the same picture (/perf: 2.5 MB/s). The host repaints the last commands
+-- in between, and hud's mimgui frame is held. Every frame while elements can
+-- be dragged. At the monitor's rate with Match refresh rate on (Renderer tab,
+-- settings.matchRefresh; akacross.window displayHz).
+local HUD_HZ = 60
+local function hudRefresh()
+    if windowM.editing() or anyAnchorMoving() or (textEditor and textEditor:standalone()) then return nil end
+    return settings.matchRefresh and windowM.displayHz() or HUD_HZ
+end
+drawM.attach(hudDrawPass, hudVisible, {refresh = hudRefresh})
 
 -- OnD3DPresent
 function onD3DPresent()
@@ -1907,7 +1970,8 @@ function onD3DPresent()
         applyRenderer(name)
     end
 
-    hudOn = hud.toggle and not (isPauseMenuActive() or sampIsScoreboardOpen()
+    -- placingHud: shown while it is placed even when switched off
+    hudOn = (hud.toggle or placingHud()) and not (isPauseMenuActive() or sampIsScoreboardOpen()
         or sampGetChatDisplayMode() == 0 or isKeyDown(VK_F10))
     if not hudOn then resetValues() end
     drawM.present()
@@ -1928,25 +1992,14 @@ end
     the menu on the press that bound it.
 ]]
 function onWindowMessage(msg, wparam, lparam)
+    -- An armed rebind takes the key first (Escape included: it cancels the
+    -- rebind rather than closing the menu).
+    if bindSet:message(msg, wparam) then return end
     -- Escape closes the focused menu instead of opening the game's pause screen.
     -- This used to be a block right here that knew about menu.settings by name;
     -- akacross.window owns it now, and derives the target from the same
     -- allowCursor flag the cursor manager already reads.
     if windowM.escapeKey(msg, wparam, lparam) then return end
-
-    -- WM_KEYDOWN / WM_SYSKEYDOWN only: KEYUP would bind on release, and CHAR
-    -- gives a character rather than a key.
-    if msg == 256 or msg == 260 then
-        -- Never steal keys destined for chat or a dialog, even mid-rebind: the
-        -- capture consumes the message, so arming a rebind and then typing
-        -- would swallow the user's text.
-        if not checkChatDialogScoreboardConsolePause(true, true, false, true, false) then
-            return
-        end
-        if keybindsM.captureMessage(msg, wparam) then
-            consumeWindowMessage(true, false)
-        end
-    end
 end
 
 -- OnServerMessage
@@ -1980,10 +2033,12 @@ end
 --[[
     THE SERVER-SIDE TEXTDRAW OVERRIDES.
 
-    Two servers draw the same seven things - turf, turf owner, wristwatch,
-    logo, HP bar, HP text, armour text - and this script repositions,
-    recolours or hides them. Everything that DIFFERS between the two is in the
-    table below; everything that does not is written once underneath it.
+    Servers draw the same seven things - turf, turf owner, wristwatch, logo,
+    HP bar, HP text, armour text - and this script repositions, recolours or
+    hides them. Everything that DIFFERS between servers is in the table below;
+    everything that does not is written once underneath it. Horizon is the
+    only entry today: Paraiso's went with Paraiso, and Unity's waits for a
+    capture (see the note in SERVERS).
 
     WHY A TABLE AND NOT TWO COPIES. Until 1.4.37 this file supported Horizon
     and named everything `hzg`; 1.4.37 replaced that wholesale with Paraiso and
@@ -1992,7 +2047,7 @@ end
     forty or this. The identifiers are neutral now (`srv*`), the server-shaped
     facts are data, and a third server is a table entry.
 
-    WHAT ACTUALLY DIFFERS:
+    WHAT ACTUALLY DIFFERED between Horizon and Paraiso:
 
       the letter-size signatures    every draw except turf is a different size
       the logo's fallback text      the server's own domain
@@ -2000,7 +2055,7 @@ end
       where HP/armour sit           Horizon puts them on whole pixels;
                                     Paraiso lands on x.25 / x.33 thirds
 
-    WHAT DOES NOT: the HP bar. Both servers stack its three draws at the same
+    WHAT DID NOT: the HP bar. Both servers stacked its three draws at the same
     two positions, so it is matched below rather than per server.
 
     SIGNATURES ARE COMPARED AS STRINGS. These are floats that arrive over the
@@ -2018,8 +2073,8 @@ end
     2048..2303 are per-player ones, and the bar's fill is the per-player one
     because it is the one that changes with your health. Hence the id.
 
-    Paraiso lays its three out at distinct positions and is matched the way it
-    always was.
+    A server that lays its three out at distinct positions (Paraiso did) is
+    matched on position alone: splitById false.
 ]]
 local function hpBarByPos(id, posX, posY, x1, y1, x2, y2, splitById)
     local fx, fy = math.floor(posX), math.floor(posY)
@@ -2091,46 +2146,19 @@ local SERVERS = {
         hpPool = 5000000,
         hpMax  = 100,
     },
-    -- Re-derived in 1.4.37 against the live server, and confirmed working.
-    prp = {
-        id = 'prp', cfg = 'prp', label = 'Paraiso',
-        verified = true,
-        logoText = 'pgaming.net',
-        sig = {
-            turfW = "0.23999999463558", turfH = "1.2000000476837",
-            wwW   = "0.58999902009964", wwH   = "2.2999980449677",
-            logoW = "0.25999999046326", logoH = "1.6200000047684",
-            textW = "0.32062301039696", textH = "1.1100000143051",
-            turfOwner = "TURF OWNER:",
-        },
-        textSize = {0.32062301039696, 1.1100000143051},
-        --- Paraiso prefixes the owner's name. Parenthesised so gsub's second
-        --- return value (the count) does not leak to the caller.
-        turfText = function(text) return (text:gsub("Owner: ", "")) end,
-        --- Neither coordinate is a whole pixel here, so both are matched as
-        --- their printed form. The Y decides the role; the X is checked only
-        --- to reject anything that is not this pair of draws.
-        hpArmorRole = function(posX, posY)
-            local x, y = tostring(posX), tostring(posY)
-            if x ~= "622.25" and x ~= "623.125" then return nil end
-            if y == "65.33332824707" then return 'hpText' end
-            if y == "43.166641235352" then return 'armorText' end
-            return nil
-        end,
-        --- Distinct positions for the three, and different ones before and
-        --- after the server lays them out.
-        hpBarShow  = function(id, x, y) return hpBarByPos(id, x, y, 546, 66, 548, 68, false) end,
-        hpBarSweep = function(id, x, y) return hpBarByPos(id, x, y, 610, 68, 608, 70, false) end,
-        -- Paraiso runs a 3,000,000 pool, same 100 on top.
-        hpPool = 3000000,
-        hpMax  = 100,
-    },
+    --[[
+        No Unity Roleplay entry, on purpose: rp recognises Unity, and adopting
+        a profile with no entry here leaves the server HUD alone. Unity runs
+        NGG's script, so Horizon's signatures are no guide to it; its entry is
+        written from a `/hud td` capture on the live server, the way Horizon's
+        was. Paraiso's entry went with Paraiso.
+    ]]
 }
 
 --- Stable order for the settings picker. A table with two string keys has no
 --- order of its own, and a menu that reshuffles itself between loads is worse
 --- than a menu with an arbitrary but fixed order.
-local SERVER_ORDER = {'hrp', 'prp'}
+local SERVER_ORDER = {'hrp'}
 
 --[[
     WHICH SERVER IS LIVE.
@@ -2145,7 +2173,7 @@ local SERVER_ORDER = {'hrp', 'prp'}
     servers share, so a third server drawing anything at that letter size had
     its turf draw moved off screen by a HUD that had never heard of it.
 ]]
-local srvId, srvKnown = 'prp', false
+local srvId, srvKnown = 'hrp', false
 
 --- The active server descriptor, or nil when the server is not one we know.
 local function srv()
@@ -2161,7 +2189,7 @@ end
     Adopt a detected profile.
 
     SERVERS is what this script has overrides for; rp knows more servers than
-    that (Lawless, for one), so a profile with no entry here leaves the
+    that (Lawless, and Unity until it is captured), so a profile with no entry here leaves the
     overrides switched off rather than falling back to a guess.
 
     The slot cache is dropped either way: it holds slots that matched the
@@ -2169,11 +2197,10 @@ end
 ]]
 local adoptedId = nil
 
---- Assigned, not declared: the `local` is forward-declared above detectServer.
+--- Assigned, not declared: the `local` is forward-declared above main().
 function adoptProfile(profile)
-    -- Idempotent: rp 0.2.2 fires on first detection AND detectServer adopts
-    -- what attach() hands back, so this can be reached twice for one server.
-    -- Re-adopting would throw away a warm slot cache for nothing.
+    -- Idempotent: a profile announced twice for one server must not throw
+    -- away a warm slot cache for nothing.
     if profile and adoptedId == profile.id then return end
     adoptedId = profile and profile.id or nil
 
@@ -2205,9 +2232,7 @@ end
     else - so it opts out rather than competing for a claim it would then sit
     on while a mod that needs it goes without.
 ]]
-if rpM and rpM.setup then
-    rpM.setup{script = scriptName, claims = false, log = log.scope('rp').line}
-end
+rpM.setup{script = scriptName, claims = false, log = log.scope('rp').line}
 
 --[[
     THE BADGE CLAIM, set up and then kept in step with the row's toggle.
@@ -2222,14 +2247,6 @@ end
     after a refresh. It is throttled rather than per frame because it reads a
     file.
 ]]
-local BADGE_CLAIM_PRIORITY = 10
-local CLAIM_REFRESH = 2.0
-local lastClaimRefresh = -math.huge
-local badgeClaimed = false
-
-if claimsM and claimsM.setup then
-    claimsM.setup{script = scriptName, priority = BADGE_CLAIM_PRIORITY}
-end
 
 --[[
     Claim the badge while the row is on, release it while it is off.
@@ -2239,22 +2256,10 @@ end
     badge.lua for a user who had switched hud's row off, and they would have no
     way to tell why the other mod had gone quiet.
 ]]
-function reconcileBadgeClaim(force)
-    if not (claimsM and claimsM.claim) then return end
-    local now = os.clock()
-    if not force and (now - lastClaimRefresh) < CLAIM_REFRESH then return end
-    lastClaimRefresh = now
-    claimsM.refresh()
-
+function reconcileBadgeClaim()
+    claimSet:tick()   -- re-reads the registry every 2 s
     local part = hud.elements and hud.elements.badge and hud.elements.badge.text
-    local want = part and part.enabled or false
-    if want == badgeClaimed then return end
-    badgeClaimed = want
-    if want then
-        claimsM.claim(BADGE_CLAIM)
-    else
-        claimsM.release(BADGE_CLAIM)
-    end
+    claimSet:want(BADGE_CLAIM, part and part.enabled or false)
 end
 
 if rpM and rpM.onProfile then
@@ -2270,7 +2275,7 @@ end
     letter size 0 / 0 (capture id 6) and so never reached the text test at all.
 
     "TURF OWNER:" is a distinctive enough string to match on alone, and doing
-    so is correct on both servers - Paraiso's owner draw carries that text too.
+    so does not depend on the letter size (Paraiso's owner draw carried it too).
 ]]
 local function handleTurfTextDraw(id, data)
     local s, cfg = srv(), srvCfg()
@@ -2282,7 +2287,7 @@ local function handleTurfTextDraw(id, data)
             return false, data
         end
         setGxtEntry("turfText", s.turfText(data.text))
-        if cfg.turf.enabled then
+        if srvRowShown(cfg.turf) then
             data.position.x = cfg.turf.x
             data.position.y = cfg.turf.y
         else
@@ -2292,7 +2297,7 @@ local function handleTurfTextDraw(id, data)
         return true, {id, data}
     end
 
-    if cfg.turfOwner.enabled then
+    if srvRowShown(cfg.turfOwner) then
         data.position.x = cfg.turfOwner.x
         data.position.y = cfg.turfOwner.y
     else
@@ -2316,7 +2321,7 @@ local function handleWristwatchTextDraw(id, data)
     end
 
     setGxtEntry("wwText", data.text)
-    if cfg.wristwatch.enabled then
+    if srvRowShown(cfg.wristwatch) then
         data.position.x = cfg.wristwatch.x
         data.position.y = cfg.wristwatch.y
     else
@@ -2338,7 +2343,7 @@ local function handleLogoTextDraw(id, data)
         return false, data
     end
 
-    if cfg.logo.enabled then
+    if srvRowShown(cfg.logo) then
         data.text = cfg.logo.custom and cfg.logo.text or data.text
         data.position.x = cfg.logo.x
         data.position.y = cfg.logo.y
@@ -2368,19 +2373,35 @@ local TD_MAX = (textdrawM and textdrawM.MAX_ID) or 2303
     back from once it has been overwritten.
 ]]
 local srvHpBarText = {'', '', ''}
+-- The HP and armour readouts' own strings, kept the same way while they are
+-- blanked, so showing them again (switched on, or the HUD being placed) does
+-- not wait for the server's next update to have something to say.
+local srvReadoutStash = {hpText = '', armorText = ''}
 
-
+--- A readout's text as it should be drawn: blank while its row is hidden
+--- (the server's string stashed), the server's string while it shows.
+local function srvReadoutText(role, row, text)
+    if srvRowShown(row) then
+        if text ~= nil and text ~= '' then
+            srvReadoutStash[role] = text
+            return text
+        end
+        return srvReadoutStash[role]
+    end
+    if text ~= nil and text ~= '' then srvReadoutStash[role] = text end
+    return ''
+end
 
 local function handleHPBarTextDraw(id, data)
     local s, cfg = srv(), srvCfg()
     if not s then return false, data end
 
-    -- The RPC carries the pre-placement positions, which on Paraiso are not
-    -- the ones the pool sweep sees after the server has laid the bar out.
+    -- The RPC can carry pre-placement positions that are not the ones the
+    -- pool sweep sees after the server has laid the bar out (Paraiso's were not).
     local bar = s.hpBarShow(id, data.position.x, data.position.y)
     if not bar then return false, data end
 
-    if cfg.hpBar.enabled then
+    if srvRowShown(cfg.hpBar) then
         if srvHpBarText[bar] ~= '' then data.text = srvHpBarText[bar] end
     else
         srvHpBarText[bar] = data.text
@@ -2402,9 +2423,7 @@ local function handleHPAndArmorTextDraw(id, data)
     local role = s.hpArmorRole(data.position.x, data.position.y)
     if not role then return false, data end
 
-    if not cfg[role].enabled then
-        data.text = ''
-    end
+    data.text = srvReadoutText(role, cfg[role], data.text)
     return true, {id, data}
 end
 
@@ -2454,31 +2473,32 @@ function sampev.onTextDrawSetString(id, text)
     if letW == sig.textW and letH == sig.textH then
         local role = s.hpArmorRole(posX, posY)
         if role then
-            if not cfg[role].enabled then text = '' end
-            return {id, text}
+            return {id, srvReadoutText(role, cfg[role], text)}
         end
     end
 end
 
 -- OnScriptTerminate
+-- Another script came up (badge.lua, autobind): re-read the claims now.
+function onScriptLoad() claimSet:loaded() end
+
 function onScriptTerminate(scr, quitGame)
     if scr ~= thisScriptRef then return end
     -- Close the exit gate FIRST: everything below can yield or fault, and the
     -- renderer must not still be drawing into a device that is being released
     -- while it does. See the note on `terminating` at the top.
     terminating = true
+    pcall(cmdM.release, quitGame)   -- our chat commands; none while the game quits
     -- The window's placement is normally recorded when it closes; a terminate
     -- with it still open never fires that edge. Through a function rather than
     -- the vector, because the vector is a local of the menu section BELOW this
     -- one and would resolve here as a nil global.
     pcall(saveMenuPlacement)
-    if settings.autosave then
-        pcall(Config.saveHud)
-    end
-    pcall(Config.saveSettings)
+    pcall(Config.flushHud)
+    pcall(function() cfg:flush() end)   -- file I/O, safe on quit too
     -- Hand the badge back rather than leaving a dead entry in the registry for
     -- the next script to resolve against.
-    if claimsM and claimsM.shutdown then pcall(claimsM.shutdown) end
+    claimSet:shutdown()
 end
 
 -- =========================================================================
@@ -2515,6 +2535,7 @@ end
 ]]
 local settingsFrame
 local windows
+local app
 
 --[[
     ONE LIST, and every glyph the menu draws has to be on it.
@@ -2571,20 +2592,16 @@ Keybinds = {
     Toggle = {Toggle = new.bool(false), Keys = {}, Types = {}},
 }
 
--- Captured here, before any config machinery has touched the table: the clear
--- hook empties these lists before cjc snapshots them, so cjc's own "default"
--- for a bind is no keys at all. See akacross.keybinds for the full account.
-local KEYBIND_DEFAULTS = keybindsM.captureDefaults(Keybinds)
-local function restoreDefaultKeybinds()
-    keybindsM.restoreDefaults(Keybinds, KEYBIND_DEFAULTS)
-end
-
 local KEYBIND_ROWS = {
     {key = 'Menu', label = 'Open Settings', trigger = 'KeyPressed',
      desc = 'Shows or hides this window. Defaults to ALT + J.'},
     {key = 'Toggle', label = 'Toggle HUD', trigger = 'KeyPressed',
      desc = 'Switches the whole HUD on and off. Unbound by default.'},
 }
+
+-- Made before the config loads (main() loads it), so it holds the shipped
+-- chords; `menu` is the Menu bind's action. See akacross.hotkeys.
+bindSet = hotkeysM.set{binds = Keybinds, rows = KEYBIND_ROWS, menu = menu.settings, log = log}
 
 -- ---------------------------------------------------------------------------
 -- UI scale
@@ -2612,77 +2629,58 @@ local KEYBIND_ROWS = {
     the overlay mods need.
 ]]
 local uiScale = new.float[1](1.0)
-local fontBakedFactor = 1.0
-uiScaleDirty = false
 
-local function commitUIScale()
-    settings.uiScale = uiScale[0]
-    scaleM.recompute(uiScale[0])
-    -- Every metric in the shared theme is in scaled pixels, so it has to be
-    -- re-applied rather than merely re-read.
-    pcall(styleM.apply, ACCENT, ACCENT_DIM)
-    imgui.GetIO().FontGlobalScale = scaleM.get() / fontBakedFactor
-end
-
-imgui.OnInitialize(function()
-    imgui.GetIO().IniFilename = nil
-
-    -- Seed from the config, then fold in the OS DPI, THEN record what the
-    -- atlas is about to bake at. Order matters: the glyph size below reads the
-    -- factor AFTER the DPI fold, so recording fontBakedFactor first would
-    -- apply DPI twice - once in the baked pixel size and again in
-    -- FontGlobalScale.
-    uiScale[0] = tonumber(settings.uiScale) or 1.0
-    scaleM.recompute(uiScale[0])
-    local okDpi, d = pcall(function() return imgui.GetDpiScale() end)
-    scaleM.setDpi(okDpi and d or 1.0)
-    fontBakedFactor = scaleM.get()
-    -- Explicit, not inherited: mimgui's own init sets FontGlobalScale to the
-    -- DPI scale under scaling modes 1 and 2, and leaving that in place is what
-    -- makes a double-apply possible.
-    imgui.GetIO().FontGlobalScale = 1.0
-
-    -- The glyphs are BAKED at this size, which is why it is resolved once from
-    -- the scale at startup rather than following the slider: re-baking would
-    -- mean clearing an atlas this state does not own. scaleM.font applies a
-    -- readability floor the raw factor does not.
-    loadFontAwesome6Icons(MENU_ICONS, scaleM.font(14))
-
-    styleM.apply(ACCENT, ACCENT_DIM)
-
-    --[[
-        The cursor.
-
-        The window previously left mimgui to decide on its own, per Lua state,
-        which is exactly the situation akacross.cursor exists for: it is the
-        single refcounted owner shared with autobind, autologin and reports,
-        and it re-derives the answer from the live consumer set every frame
-        rather than tracking edges, so two scripts running it cannot strand
-        each other.
-
-        `input` here means "ImGui should receive input" (it drives
-        imgui.DisableInput), NOT that the game is blocked - and `lock = false`
-        keeps the player free to move, which is the behaviour this script had.
-
-        OPTIONAL, and the fallback is the pre-module behaviour verbatim.
-    ]]
-    if cursorM and cursorM.setup then
-        cursorM.setup({
-            guards = {spawned = false, playing = false},
-            log = log.scope('cursor').line
-        })
+--[[
+    The UI half every mod shares (akacross.app), with no atlas of its own
+    (fonts = false): the menu scales the bake it has through FontGlobalScale.
+    The cursor is wired from OnInitialize (deferCursor): cursorM.setup sets the
+    guards there, and register() starts akacross.cursor's worker thread, which
+    needs lua_thread - absent when the host suite loads this chunk.
+]]
+app = appM.new{
+    imgui = imgui, scale = scaleM, style = styleM, window = windowM, cursor = cursorM,
+    notification = notification,
+    name = scriptName, label = shortName:upper(), log = log,
+    alive = function() return not terminating end,
+    accent = ACCENT, accentDim = ACCENT_DIM, uiScale = uiScale,
+    screenRes = screenRes,
+    fonts = false,
+    titleBar = function(name, title)
+        local e = windows and windows:get(name)
+        if not e then return end
+        local h = e.titlebarHeight and e.titlebarHeight[0]
+        styleM.titleBar{
+            title = title,
+            color = app.titlebarFill,
+            -- the number the drag zone uses, so what you can see and what you
+            -- can grab stay one rectangle
+            scaledHeight = (h and h > 0) and h or nil,
+            onClose = function() e.open[0] = false end,
+            -- hud bakes the fAwesome6 range into its own atlas, so it can ask
+            -- for the real glyph instead of the portable "X" the shared widget
+            -- falls back to.
+            closeIcon = icon('XMARK'),
+        }
+    end,
+    -- Merged into mimgui's own face at THAT face's size (app:facePx), so they
+    -- scale with the text through FontGlobalScale: baked at the UI scale, they
+    -- were scaled twice - tiny beside the text at 0.5, oversized above 1.
+    onInit = function(a) loadFontAwesome6Icons(MENU_ICONS, a:facePx(14)) end,
+    onScale = function() settings.uiScale = uiScale[0] end,
+    deferCursor = true,
+    guards = {spawned = false, playing = false},
+    cursorLog = log.scope('cursor').line,
+    -- `input` here means "ImGui should receive input" (it drives
+    -- imgui.DisableInput), NOT that the game is blocked - and `lock = false`
+    -- keeps the player free to move, which is the behaviour this script had.
+    onWire = function()
         cursorM.register('hud:textEditor', {
             condition = function() return textEditor and textEditor:standalone() end,
             cursor = true, input = true, lock = false,
         })
-        cursorM.attach(settingsFrame)
-        windows:attachCursor(cursorM, scriptName)
-        windows:attachLayers(scriptName)
-        notification.AttachCursor(cursorM, scriptName)
-    else
-        settingsFrame.HideCursor = false
-    end
-end)
+    end,
+}
+windows = app.windows
 
 -- ---------------------------------------------------------------------------
 -- Module wiring
@@ -2734,7 +2732,7 @@ hudSettingsM.setup{
     setPendingRenderer = function(name) pendingRenderer = name end,
     activeRenderer = function() return drawM.backend and drawM.backend() or settings.renderer end,
     enabledCount = enabledCount,
-    onScaleChanged = function() uiScaleDirty = true end,
+    onScaleChanged = function() app:requestScale() end,
 }
 
 hudFilesM.setup{
@@ -2742,8 +2740,6 @@ hudFilesM.setup{
     configsDir = configsDir,
     scanConfigs = function() scanGameFolder(getPath("configs"), configsDir) end,
     matchConfigFiles = function(f) return matchConfigFiles(f) end,
-    checkForUpdate = function() return checkForUpdate() end,
-    updateScript = function() return updateScript() end,
     -- `fromCurrent` rather than a table: the two callers want "these settings"
     -- and "the shipped defaults", and handing the defaults table out is how it
     -- previously acquired cjc's __call metamethod.
@@ -2789,8 +2785,9 @@ local TABS = {
     {id = 'srv',   label = 'Server',    icon = 'SERVER',      draw = hudSettingsM.renderServer},
     {id = 'files', label = 'Files',     icon = 'FOLDER_OPEN', draw = hudFilesM.renderFiles},
     {id = 'keys',  label = 'Keybinds',  icon = 'KEYBOARD',
-     draw = function() keybindsM.render(Keybinds, KEYBIND_ROWS) end},
-    {id = 'iface', label = 'Interface', icon = 'SLIDERS',     draw = hudSettingsM.renderInterface},
+     draw = function() bindSet:render() end},
+    {id = 'iface', label = 'Interface', icon = 'SLIDERS',
+     draw = function() hudSettingsM.renderInterface(); updateUiM.section(release) end},
 }
 
 -- Built once. Under the old strip these were concatenated per button per
@@ -2819,7 +2816,6 @@ local MENU_TITLE = ('%s %s Settings%s###hudSettings'):format(
 ]]
 local MENU_DISPLAY = MENU_TITLE:gsub('###.*$', '')
 
-
 -- Built once. Under the old side bar these were five square icon buttons with
 -- no captions at all, and the tooltip was the only thing that said what they
 -- did.
@@ -2831,32 +2827,6 @@ local FOOTER_CLOSE  = ('%s Close'):format(icon('XMARK'))
 --- Height for a tab body: measured, never guessed. See akacross.style, which
 --- owns the rule now - this was one of ten identical copies of it.
 local bodySize = styleM.tabBodySize
-
-local mousePos = imgui.ImVec2(0, 0)
-windows = windowM.new{
-    screenRes = screenRes,
-    mousePos = mousePos,
-    -- The registry's own bar, with the fill passed in - see TITLEBAR_FILL
-    -- above. Overlays never reach this: the registry only calls the hook for
-    -- windows whose `overlay` flag is false.
-    onTitleBar = function(name, title)
-        local e = windows and windows:get(name)
-        if not e then return end
-        local h = e.titlebarHeight and e.titlebarHeight[0]
-        styleM.titleBar{
-            title = title,
-            color = TITLEBAR_FILL,
-            -- the number the drag zone uses, so what you can see and what you
-            -- can grab stay one rectangle
-            scaledHeight = (h and h > 0) and h or nil,
-            onClose = function() e.open[0] = false end,
-            -- hud bakes the fAwesome6 range into its own atlas, so it can ask
-            -- for the real glyph instead of the portable "X" the shared widget
-            -- falls back to.
-            closeIcon = icon('XMARK'),
-        }
-    end,
-}
 
 -- Window placement lives in settings.json rather than the HUD config, because
 -- it is a preference about this window and must survive switching which HUD
@@ -2913,8 +2883,6 @@ windows:add(MENU_TITLE, {
         -- background version check rather than by a click, so closing the
         -- window is not an answer to it and dropping it would lose the notice
         -- entirely. The old confirmation window carried the same exception.
-        hudFilesM.reset('update')
-        keybindsM.cancel()
     end,
     sizer = function(size)
         size.x = scaleM.i(SETTINGS_DESIGN.w)
@@ -2934,6 +2902,7 @@ windows:add(MENU_TITLE, {
         ]]
         local ok, err = pcall(function()
             hudSettingsM.renderHeader()
+            updateUiM.banner(release)
 
             if imgui.BeginTabBar('##hudTabs') then
                 for i = 1, #TABS do
@@ -2989,11 +2958,7 @@ windows:add(MENU_TITLE, {
         if imgui.Button(FOOTER_RESET) then
             Config.resetHud()
             initializeHud()
-            -- cjc cannot reset the binds: the clear hook emptied them before
-            -- it captured its defaults, so its "default" is no keys at all.
-            -- Reset would otherwise be a way to permanently unbind everything.
-            restoreDefaultKeybinds()
-            keybindsM.cancel()   -- an armed rebind now points at a stale chord
+            bindSet:reset()   -- cjc cannot reset binds; the set restores its own
             hudSettingsM.resetSelection()
             hudSettingsM.resync()
             notification.Notification(scriptName, 'Configuration reset to defaults.', 'warn', 6.0)
@@ -3041,107 +3006,50 @@ function applyMenuSettings()
     -- comes back on screen instead of stranding the titlebar off the edge.
     windows:buildSizes()
 
-    --[[
-        The keybind repair, and why "all of them" is the discriminator.
-
-        One empty bind is a user who hit Clear in the Keybinds tab and must
-        stay cleared. ALL of them empty is not something anyone does by hand -
-        it is what an early keybinds.json written before the clear hook was
-        fixed looks like - and even a user who did it by hand gets one restore
-        and can clear them again. A dead menu key with no way to notice why is
-        the worse failure by a distance.
-    ]]
-    if keybindsM.noneBound(Keybinds) then
-        restoreDefaultKeybinds()
-        Config.saveKeybinds()   -- so the repair survives even a crash-unload
-        log.warn("every keybind was empty; restored the defaults")
-    end
+    -- A file in which every bind is empty (an early keybinds.json) gets the
+    -- shipped chords back; one cleared by hand is left alone (akacross.hotkeys).
+    bindSet:repair(cfg, 'keybinds')
 end
 
+-- Drawn while the menu, the text editor or a toast is up.
 --[[
-    THREE arguments: imgui.OnFrame(cond, beforeFrame, draw).
-
-    The scale commit MUST go in the before-frame hook, which runs on the render
-    thread BEFORE NewFrame. Doing style work from the draw callback edits state
-    the frame ImGui is already building is reading.
+    THE RELEASE, through akacross.updater: the offer-only flow every mod
+    shares - the check, the offer, /hud update, the update window and the
+    "updated from X" notice. Beta is a second channel (a branch of the repo),
+    picked by the check; the icons ignore it (see fetchUrls).
 ]]
---[[
-    The registry's cursor consumers are attached from OnInitialize below, not
-    here.
-
-    Two reasons. cursorM.setup() configures the guards and it runs there, so
-    registering first would briefly install consumers against the default
-    guard set. And register() is what starts akacross.cursor's worker thread,
-    which needs lua_thread - a MoonLoader native that does not exist at all
-    when the host test suite loads this chunk.
-]]
-settingsFrame = imgui.OnFrame(
-    function()
-        return not terminating
-            and (menu.settings[0] or (textEditor and textEditor:standalone()) or notification.HasActiveNotifications())
+release = updaterM.release{
+    label = 'HUD', mod = MOD_ID, repo = REPO_URL, version = scriptVersion,
+    scriptPath = scriptPath, command = '/hud', channels = {'main', 'beta'},
+    changeLog = changelog, log = log, say = formattedAddChatMessage,
+    toast = function(text, kind) notification.Notification(scriptName, text, kind or 'info', 8.0) end,
+    reload = function() thisScriptRef:reload() end,
+    -- what settings.json kept before 1.4.50 (beta, and an update the old
+    -- updater had in flight), read once when update.json is first written
+    legacy = function()
+        return updaterM.readLegacy(getFile('settings'),
+            {beta = 'beta', updateInProgress = 'updateInProgress', lastVersion = 'lastVersion'})
     end,
-    function()
-        if uiScaleDirty then
-            uiScaleDirty = false
-            commitUIScale()
-        end
-        hudFilesM.scanIfDue()
-    end,
-    function(player)
-        -- Do NOT touch player.HideCursor here: attach() above hands the field
-        -- to akacross.cursor, which rewrites it every update from the live
-        -- consumer set. Setting it in the render callback overwrites that
-        -- decision every frame.
-        mousePos.x, mousePos.y = getCursorPos()
-        notification.RenderNotifications()
-        windows:render()
-        if textEditor then textEditor:render() end
-        notification.RenderModalNotifications()
-    end)
+}
 
+updateUiM.attach(release, app)
+settingsFrame = app:start{
+    active = function()
+        return menu.settings[0] or (textEditor and textEditor:standalone()) or notification.HasActiveNotifications()
+    end,
+    beforeFrame = function() hudFilesM.scanIfDue() end,
+    afterWindows = function() if textEditor then textEditor:render() end end,
+}
 
 -- ---------------------------------------------------------------------------
 -- Keybind polling
 -- ---------------------------------------------------------------------------
-local keyFunctions = {
-    Menu = function()
-        menu.settings[0] = not menu.settings[0]
-    end,
+keyFunctions = {
     Toggle = function()
         hud.toggle = not hud.toggle
         formattedAddChatMessage(('HUD: %s'):format(hud.toggle and 'on' or 'off'), -1)
     end,
 }
-
---[[
-    The shared runtime poller, which every other mod here already uses.
-
-    It reproduces what this file used to do by hand - longest chord first so
-    ALT + J is not shadowed by a bare-J bind, a 0.1s per-bind debounce, the
-    same Toggle/#Keys/#Types gate, the global keycheck, and a pcall around the
-    action - with ONE difference, and it is the reason for the swap: the
-    shared version re-sorts on every tick, because a rebind can change a
-    chord's length. The private copy sorted once at load, so ordering went
-    stale the moment a user shortened or lengthened a chord in the settings
-    panel, and the shadowing this comment warns about came back silently.
-
-    STILL A GLOBAL. main() calls pollKeybinds ~1500 lines above this, and
-    MoonLoader runs main() after the file has loaded, so the assignment
-    resolves in time. A local here would simply not be in scope up there.
-]]
-pollKeybinds = keybindsM.poller(Keybinds, keyFunctions, {
-    allow = function()
-        -- A rebind in progress must not also fire the bind being rebound, and
-        -- all five guards: typing in chat, a dialog, the scoreboard, the
-        -- SAMPFUNCS console and the pause menu all mean the keypress belongs
-        -- to something else.
-        return not keybindsM.isCapturing()
-            and checkChatDialogScoreboardConsolePause(true, true, true, true, true)
-    end,
-    report = function(name, err)
-        log.error("bind %s error: %s", name, tostring(err))
-    end,
-})
 
 --[[
     FONTS, ONE PER TEXT PART.
@@ -3280,7 +3188,6 @@ function loadTextures()
     end
 end
 
-
 --[[
     /hud render - what is drawing, and what it made of the configuration.
 
@@ -3371,9 +3278,9 @@ function renderReport()
         end
     end
 
-    print('---- hud render report ----')
-    for i = 1, #lines do print(lines[i]) end
-    print('---------------------------')
+    print('---- hud render report ----')    -- print: /hud render's output, to moonloader.log
+    for i = 1, #lines do print(lines[i]) end  -- print: /hud render's output
+    print('---------------------------')    -- print: /hud render's output
 
     formattedAddChatMessage(('renderer: %s   rounding: %s')
         :format(drawM.backend(), tostring(hud.rounding or 0)), -1)
@@ -3468,9 +3375,9 @@ function textdrawReport(filter)
         lines[#lines + 1] = 'w / h column is what sig.* holds, as the exact strings printed here.'
     end
 
-    print('---- hud textdraw dump ----')
-    for i = 1, #lines do print(lines[i]) end
-    print('---------------------------')
+    print('---- hud textdraw dump ----')    -- print: /hud td's output, to moonloader.log
+    for i = 1, #lines do print(lines[i]) end  -- print: /hud td's output
+    print('---------------------------')    -- print: /hud td's output
 
     formattedAddChatMessage(('%d textdraw(s) live, %d matched by %s - detail in moonloader.log')
         :format(total, matched, s and s.label or 'no profile'), -1)
@@ -3530,7 +3437,6 @@ function applyRenderer(name)
     loadTextures()
     return true
 end
-
 
 -- Hud value and update functions
 local function formatedMoney(n)
@@ -3674,9 +3580,10 @@ end
 
     Two things changed here in 1.4.43. The map is akacross.badges - one copy
     for this script, badge.lua and autobind, keyed 0xRRGGBB - and it is
-    selected by the SERVER, because the two disagree about what a colour
-    means: 0x2B60DE is LSPD on Paraiso and nothing at all on Horizon, and
-    Horizon's LSFMD (0xFF8282) is not Paraiso's (0xFF778E).
+    selected by the SERVER, because servers disagree about what a colour
+    means: 0x2B60DE was LSPD on Paraiso and is nothing at all on Horizon, and
+    Horizon's LSFMD (0xFF8282) was not Paraiso's (0xFF778E). Unity has no
+    colours yet, so it draws no badge.
 
     So an unknown server draws NO badge rather than Horizon's answer. A wrong
     guess here does not fail visibly - it puts a confident, wrong faction over
@@ -3709,15 +3616,15 @@ end
 --[[
     THE SERVER'S HEALTH POOL.
 
-    Both servers run the player on a huge internal HP figure so damage has
+    A server can run the player on a huge internal HP figure so damage has
     finer granularity than 100 steps, and what you are meant to SEE is the
-    remainder sitting on top of it. Horizon's pool is 5,000,000 and Paraiso's
-    is 3,000,000; on both, the part that means anything tops out at 100 - which
-    is already what `hud.elements.health.max` is.
+    remainder sitting on top of it. Horizon's pool is 5,000,000 (Paraiso's was
+    3,000,000); the part that means anything tops out at 100 - which is
+    already what `hud.elements.health.max` is.
 
-    So `sampGetPlayerHealth` returning 3000050 on Paraiso is 50 HP, and the
-    same 3000050 on Horizon is not - which is exactly why the pool is per
-    server, read from the profile akacross.rp selected, rather than guessed at.
+    So 3000050 was 50 HP on Paraiso and is not on Horizon - which is exactly
+    why the pool is per server, read from the profile akacross.rp selected,
+    rather than guessed at. Unity's is unknown, so its figure passes through.
 
     THE OLD VERSION GUESSED, AND THE GUESS WAS ORDER-DEPENDENT. It was a flat
     config list, `serverHp = {3000000, 5000000, 8000000}`, subtracted like
@@ -3847,6 +3754,11 @@ local function updateDemoValues(id)
     return updated
 end
 
+-- Whether the HUD was being placed at the last hudValues tick: the server
+-- rows are re-applied when that changes, so a switched-off row comes out to
+-- its place while the HUD is placed and goes away again after (srvRowShown).
+local srvPlacing = false
+
 -- Function to update HUD values
 function hudValues()
     local res, id = sampGetPlayerIdByCharHandle(ped)
@@ -3854,7 +3766,13 @@ function hudValues()
         return 
     end
 
-    if menu.settings[0] then
+    local placing = placingHud() and true or false
+    if placing ~= srvPlacing then
+        srvPlacing = placing
+        srvTextDraws()
+    end
+
+    if placingHud() then
         return updateDemoValues(id)
     end
 
@@ -3955,6 +3873,9 @@ local function partHitBox(key, cfg, partName, isText)
     return x, y, part.sizex, part.sizey, 0
 end
 
+-- The HUD's elements follow the layout edit: they count as editable, so every
+-- Interface tab offers it and the pointer stays up while it lasts.
+windowM.addEditable()
 local dragging = nil        -- {apply = function(x, y)}
 local movingAnchor = nil    -- an anchor following the cursor until the next click
 
@@ -3993,22 +3914,59 @@ function isAnchorMoving(anchor)
     return movingAnchor == anchor
 end
 
-function hudMove()
-    if not menu.settings[0] then
-        dragging, movingAnchor = nil, nil
-        return
-    end
+-- For the draw pass above, which is defined before these locals exist.
+function anyAnchorMoving()
+    return movingAnchor ~= nil
+end
 
+-- While the layout is edited, every enabled part gets the edit's amber outline
+-- (akacross.window), so the HUD reads like every other mod's elements.
+local EDIT_LINE = 0xFFF2B82E
+-- A switched-off part, drawn while placing: outlined in grey, so what will
+-- not show in play reads differently from what will.
+local EDIT_LINE_HIDDEN = 0xA0B4B4BA
+function hudEditOutlines()
+    local list = Spec.list
+    for i = 1, #list do
+        local spec = list[i]
+        local cfg = hud.elements[spec.key]
+        local parts = Spec.parts[spec.kind]
+        for p = 1, #parts do
+            local partName, isText = parts[p].name, parts[p].text
+            local part = cfg and cfg[partName]
+            -- switched-off parts too: they are drawn while placing
+            if part then
+                local x, y, w, h = partHitBox(spec.key, cfg, partName, isText)
+                if x and w and w > 0 and h and h > 0 then
+                    local line = part.enabled and EDIT_LINE or EDIT_LINE_HIDDEN
+                    drawM.box(x - 2, y - 2, w + 4, 2, line)
+                    drawM.box(x - 2, y + h, w + 4, 2, line)
+                    drawM.box(x - 2, y - 2, 2, h + 4, line)
+                    drawM.box(x + w, y - 2, 2, h + 4, line)
+                end
+            end
+        end
+    end
+end
+
+function hudMove()
     local mx, my = getCursorPos()
     local pressed = isKeyJustPressed(VK_LBUTTON)
 
-    -- An anchor in move mode follows the cursor and is dropped by a click.
+    -- An anchor in move mode (the Anchors tab's own button: a deliberate
+    -- action, so it needs no layout edit) follows the cursor, dropped by a click.
     if movingAnchor then
+        if not menu.settings[0] then movingAnchor = nil; return end
         if pressed then
             movingAnchor = nil
         else
             movingAnchor.x, movingAnchor.y = mx, my
         end
+        return
+    end
+
+    if not windowM.editing() then
+        dragging = nil
         return
     end
 
@@ -4049,7 +4007,9 @@ function hudMove()
         for p = #parts, 1, -1 do
             local partName, isText = parts[p].name, parts[p].text
             local part = cfg and cfg[partName]
-            if part and part.enabled then
+            -- a switched-off part is drawn while placing, so it can be
+            -- grabbed too (this only runs while placing)
+            if part then
                 local boxX, boxY, width, height, align = partHitBox(spec.key, cfg, partName, isText)
                 if boxX and mx >= boxX and mx <= boxX + width
                    and my >= boxY and my <= boxY + height then
@@ -4069,7 +4029,7 @@ end
 --- Move a row to where the config wants it, or off-screen when it is switched
 --- off. Takes the server row, which carries both the position and the toggle.
 local function setPosition(i, row)
-    if row.enabled then
+    if srvRowShown(row) then
         sampTextdrawSetPos(i, row.x, row.y)
     else
         sampTextdrawSetPos(i, -100, -100)
@@ -4097,9 +4057,9 @@ end
     out of `sig.textW/textH`, which is what the sweep matches on, so the row
     stopped responding until the server redrew it.
 ]]
-local function setHPAndArmorText(i, text, enabled, color)
+local function setHPAndArmorText(i, text, role, row)
     local size = SERVERS[srvId].textSize
-    setStringAndColor(i, enabled and text or '', size[1], size[2], color)
+    setStringAndColor(i, srvReadoutText(role, row, text), size[1], size[2], row.color)
 end
 
 -- Handle Textdraws
@@ -4208,7 +4168,7 @@ local function srvApplySlot(slot, only)
             -- The server's own string is stashed on the way out so switching
             -- the bar back on can restore it; it is not recoverable otherwise.
             local box, _, sizeX, sizeY = sampTextdrawGetBoxEnabledColorAndSize(slot)
-            if cfg.hpBar.enabled then
+            if srvRowShown(cfg.hpBar) then
                 if srvHpBarText[bar] ~= '' then text = srvHpBarText[bar] end
             else
                 srvHpBarText[bar] = text
@@ -4223,12 +4183,12 @@ local function srvApplySlot(slot, only)
         if role == 'hpText' then
             matched = true
             if only == nil or only == 5 then
-                setHPAndArmorText(slot, text, cfg.hpText.enabled, cfg.hpText.color)
+                setHPAndArmorText(slot, text, 'hpText', cfg.hpText)
             end
         elseif role == 'armorText' then
             matched = true
             if only == nil or only == 6 then
-                setHPAndArmorText(slot, text, cfg.armorText.enabled, cfg.armorText.color)
+                setHPAndArmorText(slot, text, 'armorText', cfg.armorText)
             end
         end
     end
@@ -4298,59 +4258,6 @@ end
 ]]
 
 
---[[
-    THE UPDATER, through akacross.updater.
-
-    checkForUpdate, updateScript and downloadFiles used to be written out here,
-    and reports.lua carried its own subtly different copy of all three. The
-    differences were not decisions:
-
-      * this script's version pattern was `version: (.+)`, which is greedy to
-        end of line and captured the trailing carriage return a Windows-written
-        file carries;
-      * its batch downloader called back the moment MoonLoader reported
-        STATUS_ENDDOWNLOADDATA, which fires BEFORE the handle is flushed and
-        closed - so validating in that callback could read zero bytes. reports'
-        copy had the settle wait; this one did not.
-
-    The shared implementation takes the safe half of each. See
-    lib/akacross/updater.lua.
-]]
-local updater = updaterM.new{
-    label       = 'HUD',
-    scriptPath  = scriptPath,
-    version     = scriptVersion,
-    versionUrl  = function() return fetchUrls('update', settings.beta) end,
-    scriptUrl   = function() return fetchUrls('script', settings.beta) end,
-    versionFile = getFile('update'),
-    mod         = 'hud',
-    manifestUrl = function() return fetchUrls('manifest', settings.beta) end,
-    reload      = function() thisScriptRef:reload() end,
-    say         = formattedAddChatMessage,
-    --[[
-        The prompt is a modal INSIDE the settings window, so raising it while
-        that window is shut would put an update notice somewhere nobody can
-        see. Open the window with it - which is what the old second top-level
-        window did by existing.
-    ]]
-    onAvailable = function()
-        hudFilesM.prompt('update')
-        menu.settings[0] = true
-    end,
-    -- Persisted only once the download has been proven to parse: setting this
-    -- for a 404 page leaves the mod claiming an update is running that never
-    -- started.
-    onBegin = function()
-        settings.updateInProgress = true
-        settings.lastVersion = scriptVersion
-        Config.saveSettings()
-    end,
-    onFail = function() settings.updateInProgress = false end,
-}
-
-function checkForUpdate(announce) updater:check(announce) end
-function updateScript() updater:install() end
-
 --- The asset fetcher, which is the same batch downloader. Kept as a global
 --- under its old name because the icon download and the config scan both call
 --- it by that name from several places.
@@ -4418,7 +4325,6 @@ end
     forever.
 ]]
 
-
 function filesExist(tables, filePath, fileName)
     for _, entry in ipairs(tables) do
         if entry.Path == filePath and entry.File == fileName then
@@ -4465,29 +4371,6 @@ end
 ]]
 
 
-
-function displayChangelog()
-    local versions = {}
-    for version in pairs(changelog) do
-        table.insert(versions, version)
-    end
-    
-    table.sort(versions, function(a, b)
-        return deps.compareVersions(a, b) > 0
-    end)
-    
-    for _, version in ipairs(versions) do
-        print("Version " .. version .. ":")
-        for _, change in ipairs(changelog[version]) do
-            print("- " .. change)
-        end
-        if version ~= versions[#versions] then
-            print("")  -- Empty line between versions
-        end
-    end
-end
-
-
 --[[
     convertColor, joinARGB, imgui.TextColoredRGB and imgui.CustomButton used to
     live here.
@@ -4507,7 +4390,7 @@ function loadFontAwesome6Icons(iconList, fontSize)
     local config = imgui.ImFontConfig()
     config.MergeMode = true
     config.PixelSnapH = true
-    config.GlyphMinAdvanceX = 14
+    config.GlyphMinAdvanceX = fontSize   -- one width for every icon, at the size they are baked
     local builder = imgui.ImFontGlyphRangesBuilder()
     
     for _, icon in ipairs(iconList) do
