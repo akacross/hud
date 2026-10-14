@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.50")
+script_version("1.4.51")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hud")
 
@@ -10,6 +10,9 @@ script_url("https://gitlab.com/akacross/hud")
 do local ok, perf = pcall(require, 'akacross.perf'); if ok then perf.setup{env = getfenv(1)} end end
 
 local changelog = {
+    ["1.4.51"] = {
+        "Hidden while open.mp's in-game server browser (F9) is open, so nothing draws over it; it comes back when the browser closes",
+    },
     ["1.4.50"] = {
         "Paraiso is no longer supported. Unity Roleplay is recognised; its own on-screen text is left alone until it has been captured with /hud td",
         "Repairing a missing file now restores this release's own copy (pinned to its tag) instead of whatever the main branch holds, so a repair can no longer install an update you did not ask for",
@@ -469,7 +472,7 @@ local OWN_FILES = {
     'akacross/hotkeys.lua', 'akacross/interface.lua', 'akacross/keybinds.lua', 'akacross/player.lua',
     'akacross/render.lua', 'akacross/rp.lua', 'akacross/scale.lua',
     'akacross/style.lua', 'akacross/textdraw.lua', 'akacross/updater.lua',
-    'akacross/window.lua',
+    'akacross/window.lua', 'akacross/omp_browser.lua',
     'hud/files.lua', 'hud/settings.lua', 'hud/widgets.lua', 'hud/element_editor.lua',
     'akacross/element_editor.lua',
     'akacross/overlay_toasts.lua', 'akacross/ui.lua',
