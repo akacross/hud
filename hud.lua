@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.51")
+script_version("1.4.52")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hud")
 
@@ -10,6 +10,9 @@ script_url("https://gitlab.com/akacross/hud")
 do local ok, perf = pcall(require, 'akacross.perf'); if ok then perf.setup{env = getfenv(1)} end end
 
 local changelog = {
+    ["1.4.52"] = {
+        "Hides under open.mp's in-game server browser (F9) again with open.mp launcher 1.7, whose updated client it did not recognise",
+    },
     ["1.4.51"] = {
         "Hidden while open.mp's in-game server browser (F9) is open, so nothing draws over it; it comes back when the browser closes",
     },
