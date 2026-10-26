@@ -1,0 +1,257 @@
+{
+    "entries": [
+        {
+            "version": "1.4.53",
+            "changes": [
+                "The akacross libraries it shares with the other akacross mods now update on their own, as Shared runtime in Interface > Updates: a fix to them no longer waits for a new version of this mod."
+            ]
+        },
+        {
+            "version": "1.4.52",
+            "changes": [
+                "Hides under open.mp's in-game server browser (F9) again with open.mp launcher 1.7, whose updated client it did not recognise"
+            ]
+        },
+        {
+            "version": "1.4.51",
+            "changes": [
+                "Hidden while open.mp's in-game server browser (F9) is open, so nothing draws over it; it comes back when the browser closes"
+            ]
+        },
+        {
+            "version": "1.4.50",
+            "changes": [
+                "Paraiso is no longer supported. Unity Roleplay is recognised; its own on-screen text is left alone until it has been captured with /hud td",
+                "Repairing a missing file now restores this release's own copy (pinned to its tag) instead of whatever the main branch holds, so a repair can no longer install an update you did not ask for",
+                "The repair list covers every file the release ships - the toast and UI libraries were missing from it",
+                "Settings save themselves two seconds after you stop changing them, and on quit - the HUD file too while Auto-save is on",
+                "A config file of an old layout is kept as <name>.schema<N>.json instead of <name>.v1.bak; a wrongly typed value goes back to its default instead of breaking the menu",
+                "Updates are offered, never installed on their own: Interface tab > Updates shows what an update would download, and /hud update installs it. Checking at startup is off by default; your Beta choice is kept",
+                "Weapon icons and the icon atlas are fetched again when missing or republished, not only when missing",
+                "The HUD costs far less per frame: its elements redraw 60 times a second instead of every frame, and every frame while you drag them in the editor",
+                "Menus and on-screen panels redraw only when something changes or you use them, which leaves more frames for the game; /perf shows what every akacross mod costs per frame",
+                "A key you have just bound no longer fires on the same press that bound it",
+                "Closing the game no longer releases graphics objects into a device that is shutting down (a crash on exit)",
+                "The menu follows the UI scale from the start: its text drew at full size whatever the scale (cut-off labels, overlapping columns, icons too small beside the text) until you pressed Apply, and again after every restart",
+                "The HUD's elements move only while you edit the layout (Interface tab > Edit layout or Edit all mods, or /layout), each outlined; opening the settings window no longer makes them movable. The Anchors tab's move buttons work as before",
+                "Editing the layout from any mod shows every HUD element with sample values, as the settings window does; the HUD also shows while it is switched off, so you can place it",
+                "A part you have switched off - text, bar, weapon icon or stars - shows too while you place the HUD, with sample values (grey outline; \"(hidden)\" in the text editor), and can be dragged",
+                "Renderer > Match refresh rate (off by default): the HUD redraws at your monitor's refresh rate instead of 60 times a second, so draining bars move smoothly on a faster screen",
+                "The server's own HUD text you have switched off (turf, wristwatch, logo, HP bar and readouts) also shows at its place while you place the HUD; a readout switched back on shows its number at once instead of after the next change",
+                "/hud version shows this list"
+            ]
+        },
+        {
+            "version": "1.4.49",
+            "changes": [
+                "Edit Text On Screen in the Elements tab: drag and edit the HUD's text elements where they are drawn",
+                "Text elements could not be dragged on some MoonLoader builds (a font height read as 0 was kept); fixed",
+                "A log file: /hud log chooses what reaches chat, and logs\\akacross.log keeps the rest"
+            ]
+        },
+        {
+            "version": "1.4.48",
+            "changes": [
+                "A font height of 0 is no longer kept for the life of a font (seen under Wine), which left text elements with no drag box"
+            ]
+        },
+        {
+            "version": "1.4.47",
+            "changes": [
+                "Clicks no longer pass through overlapping windows from different mods: only the window on top sees them",
+                "Mods from before the shared mimgui loader load again beside this one"
+            ]
+        },
+        {
+            "version": "1.4.46",
+            "changes": [
+                "Menus from different mods stack in one order, and a click brings a menu to the front",
+                "Settings saved by earlier versions still load under the maintained config library"
+            ]
+        },
+        {
+            "version": "1.4.45",
+            "changes": [
+                "Weapon icons load from compressed DXT5 files instead of 46 PNG decodes on the first draw; the PNGs stay as the fallback",
+                "Updates check every library against the release manifest and verify each download"
+            ]
+        },
+        {
+            "version": "1.4.44",
+            "changes": [
+                "File-handling fixes for the HUD's config and layout files"
+            ]
+        },
+        {
+            "version": "1.4.43",
+            "changes": [
+                "The faction badge is no longer drawn twice. If you run the separate badge mod as well, both used to draw one on top of the other; they agree on one owner now, and this HUD takes it. Unloading this script hands it straight back",
+                "That only applies while the Badge row is switched on. Turn it off and the badge mod takes over, instead of being silently held down by a row that is not drawing",
+                "The badge now knows both servers. It only ever had Horizon's colours - on Paraiso it either showed nothing or, worse, the wrong faction. Paraiso's set is in, including NOOSE, and Horizon gained PB, MW and Prisoner, which it had been missing",
+                "On a server that is neither, no badge is shown rather than a guess: the two disagree about what a colour means, so guessing draws a confident wrong faction"
+            ]
+        },
+        {
+            "version": "1.4.42",
+            "changes": [
+                "Fixed every colour picker in the settings menu drawing twice - a second swatch sat under the first, on its own line, on every row that had one",
+                "Health now reads correctly on both servers. Both run you on a large internal HP figure - five million on Horizon, three million on Paraiso - and what you are meant to see is the part on top of it, out of 100. That is per server now, so the same number is no longer read as two different amounts of health",
+                "The old health handling was a list of figures subtracted in whatever order the list happened to come out in, which could leave you reading two million HP. It had been switched off rather than fixed; it is gone"
+            ]
+        },
+        {
+            "version": "1.4.41",
+            "changes": [
+                "Horizon works now. The overrides were never running there at all: the shared server-detection library defaults to the Horizon profile, so detecting Horizon looked to it like nothing had changed and the code that switches the overrides on was never called. It worked on Paraiso for the same reason - Paraiso is not the default",
+                "That also means most of the Horizon values were fine. Three were not, and are fixed from a capture off the live server: the turf owner label (drawn at a text size of zero, so it was being skipped), the HP bar (it was being looked for at Paraiso's coordinates), and the three stacked HP bar pieces, two of which sit at exactly the same spot and are now told apart properly",
+                "The wristwatch is the one row still unconfirmed - it is not on screen unless you are wearing one, so it was not in the capture"
+            ]
+        },
+        {
+            "version": "1.4.40",
+            "changes": [
+                "Correction to 1.4.39: the Horizon support added there does not work. Paraiso is unaffected and still works. (1.4.41 fixed it - the cause turned out to be the detection library, not the values.)",
+                "Added /hud td, which dumps every textdraw the server is drawing in the exact form the script matches on. Run it on a server whose overrides do nothing and the output is what is needed to make them work",
+                "The script now says on connect when a server's signatures are unverified, instead of reporting the overrides as active and doing nothing"
+            ]
+        },
+        {
+            "version": "1.4.39",
+            "changes": [
+                "Groundwork for supporting Horizon alongside Paraiso: the server is a table of signatures now rather than being spelled through the whole script, so a second one is an entry instead of a rewrite. The Horizon entry itself does not work yet - see 1.4.40",
+                "Each server keeps its own layout. The two draw these in different places, so one set of positions could never be right on both - your Horizon layout and your Paraiso layout are saved separately and neither overwrites the other",
+                "The Server tab has a picker, so you can lay out a server you are not currently on - including from single player, which is where most people set this up",
+                "The overrides now stay switched off on a server that is neither of those. Previously the turf line was matched by a size both servers share, so an unrelated server drawing anything at that size had it moved off your screen by a HUD that had never heard of it",
+                "Fixed the HP and armour readouts on Paraiso being rewritten at Horizon's text size when you toggled them off and on, which resized them and stopped the row responding until the server redrew it",
+                "Your existing server settings are carried across to the new per-server layout automatically",
+                "The script now lives on GitLab alongside the other akacross mods. Updates, the self-repair and the weapon icons all come from there; nothing needs doing on your side"
+            ]
+        },
+        {
+            "version": "1.4.38",
+            "changes": [
+                "Removed a large amount of code that already existed in the shared libraries: the version check, the self-updater, the file downloader, the self-repair, the chat message helper and eight small utilities were each written out here and are now used from one place",
+                "The player readings this script owned privately - sprint, breath, ammo in the clip, wanted level, speed conversion, facing and the zone lookup - now live in a shared library, so the other mods can use them too",
+                "The settings menu has been rebuilt. It now looks and works like the other akacross mods (driving, wanted, vstorage, fast map) instead of being the odd one out: a proper tab bar, one shared theme, and a window that scales with your screen",
+                "The ten-button strip and the column of five unlabelled square buttons are gone. The seven bar tabs and the Other tab are now one Elements tab with a list down the left, and the five side buttons became a status card at the top and Save / Reload / Reset / Close along the bottom",
+                "Added a status card that tells you, in one place, whether the HUD is on, which renderer is drawing, how many things are being drawn, and which configuration file you are editing. Clicking it switches the HUD on and off",
+                "The confirmation prompts no longer open a second window that could end up behind the first one. They are now dialogs inside the settings window",
+                "The configuration file picker was a combo box wedged into the footer; it is now a Files tab, with the update check next to it",
+                "Added a Keybinds tab. The menu now has a keyboard shortcut - ALT + J by default - which it never had before",
+                "Added an Interface tab with a UI scale slider, so you can make the settings window bigger or smaller without it affecting the HUD itself",
+                "The settings window now remembers where you put it",
+                "Every control has a tooltip explaining what it does, and the columns on the Anchors and Server tabs are labelled instead of being three unmarked boxes in a row",
+                "The menu now lives in lib/hud/ rather than inside hud.lua. If those files are missing after an update, the script downloads them itself and reloads - the same self-repair the other mods have",
+                "The script now uses the shared akacross window, theme, keybind and interface libraries instead of its own copies",
+                "The dark-red menu theme has been replaced by the shared theme all the akacross mods use"
+            ]
+        },
+        {
+            "version": "1.4.37",
+            "changes": [
+                "Rewritten configuration: every drawn thing - each bar, icon, star row and line of text - now has its own settings instead of being spread across a dozen parallel lists",
+                "Configuration files now carry a schema version, and one from before this release is set aside (renamed to .v1.bak) rather than half-read - the old format cannot be read back correctly, so it is not guessed at",
+                "You will need to re-position your HUD once after updating",
+                "Each element now keeps its own position, size, font, alignment, flags and colours together, so the settings menu shows one row per thing rather than one row per index",
+                "Elements can now be given any anchor, and anchors can be renamed, added and removed without the elements losing track of them",
+                "Fixed bars drifting by their border width every time you dragged them",
+                "The Radar section has been removed: it edited values nothing ever drew",
+                "Configuration files are now read and written through the shared akacross libraries",
+                "Removed a large amount of code that nothing called any more",
+                "Fonts now go through the shared akacross.render layer, which reference-counts them",
+                "Everything drawn on screen now goes through one swappable renderer layer, so a second renderer can be added without touching the HUD itself",
+                "Added an ImGui renderer, switchable from the Screen tab: the bars, the weapon icon and the wanted stars are drawn with smoothed edges and proper transparency instead of the game's own renderer",
+                "The ImGui renderer now draws the text too, so the whole HUD comes from one renderer instead of two",
+                "Font names are matched against the fonts actually installed on your system. 'Aerial' - which is what the default configuration has always said - resolves to Arial, which is what Windows had been quietly substituting anyway",
+                "Bold and italic now use the real bold and italic font files. Border, shadow, underline and strikeout are drawn by the script",
+                "Text may sit a pixel or two differently under the ImGui renderer - it measures text differently from the game does, so centred and right-aligned lines shift slightly",
+                "The ImGui renderer now measures its own text against the game's and corrects the difference, so text comes out the same size even when your font name is one the game has to substitute for",
+                "Fixed text under the ImGui renderer coming out about 40% too small: the size in your configuration is not a pixel measurement, and it is now translated through the game's own font layer so both renderers produce the same size of text",
+                "Fixed a small coloured nub left at the left end of any bar sitting at zero under the ImGui renderer",
+                "Fixed transparency under the ImGui renderer: a bar's Fade colour now blends over the game as it always did, instead of over a solid border, and a faded text colour now fades its border and shadow with it",
+                "Added /hud render, which reports which renderer is drawing, which font file each text element actually got, and which font names had to be substituted. A summary goes to chat and the detail to moonloader.log",
+                "A font name that is not installed is now mentioned in the log once, instead of being silently swapped for another one",
+                "The bars can now have rounded corners, on the Screen tab next to the renderer toggle. The setting appears only while the ImGui renderer is on, because the game's own renderer cannot draw a rounded corner",
+                "A weapon icon whose image file is missing now draws nothing instead of erroring on every frame the weapon was held",
+                "Fixed a font leak: every flag checkbox, font name change and size button click created a new font and abandoned the old one, and Reload Configuration abandoned all seventeen",
+                "Identical font settings now share one font instead of one each",
+                "Text is measured when its value changes instead of once or three times per frame per element, which mostly matters with the settings window open",
+                "Rebuilt the settings menu: an open window now allocates essentially nothing per frame, where it used to rebuild every widget buffer, colour conversion, widget id and button closure sixty times a second",
+                "The settings menu no longer re-scans the configurations folder sixty times a second - it rescans when a file changes and at most once a second otherwise",
+                "Each settings tab is its own function behind a registry, instead of a ten-branch chain sitting four hundred lines away from the buttons that select it",
+                "The tab strip, the side buttons, the server-textdraw rows and the confirmation prompts are one implementation each instead of ten, five, five and six copies",
+                "The font row takes an element and a row number instead of ten hand-written indices",
+                "The settings menu now scales with your screen resolution instead of staying a fixed 1080p size - unchanged at 1920x1080, larger above it",
+                "Dependencies now load through the shared akacross.deps, so a missing module is reported by name instead of surfacing as an unrelated error later",
+                "The server textdraw handling no longer scans 4001 pool slots per pass - it scans the 2304 that can exist, once, and then remembers where they are",
+                "Dragging a server-textdraw position or colour slider used to re-scan the whole textdraw pool on every frame of the drag; it now writes straight to the draws it already found",
+                "The turf colour check ran a 3001-slot pool scan on every HUD tick, and on a server with no turf textdraw it never stopped early; it is now a single lookup, reconciled twice a second",
+                "The cursor is now shared with the other akacross scripts instead of each deciding on its own",
+                "Colour handling and the custom buttons now come from the shared akacross libraries instead of private copies",
+                "Updating the script now downloads to a temporary file and checks it parses before replacing your copy - a failed or truncated download used to overwrite the live script",
+                "Fixed the HP Bar's third colour picker, which raised an error instead of refreshing the textdraws",
+                "Removing a position group no longer skips the next one in the list"
+            ]
+        },
+        {
+            "version": "1.4.36",
+            "changes": [
+                "fixed the removal of the HP Bar"
+            ]
+        },
+        {
+            "version": "1.4.35",
+            "changes": [
+                "Fixed issue where you could not move any text elements, ids 1 through 5 were using the wrong index for the value table"
+            ]
+        },
+        {
+            "version": "1.4.34",
+            "changes": [
+                "Added changelog functionality to show the latest changes in the script and show the changelog after an update is finished",
+                "Rewritten the dependency manager to improve module loading and error handling",
+                "Enhanced error handling for the dependency manager to provide detailed error messages",
+                "Reorganized and refactored various sections of the script for better readability and maintainability",
+                "Also fixed spectate mode not working for admins using this modification (Worked fine but some values did not fetch correctly)"
+            ]
+        },
+        {
+            "version": "1.4.33",
+            "changes": [
+                "Implemented a new HUD update system using coroutines for improved performance",
+                "The script now checks for updates asynchronously, improving startup time and overall performance",
+                "Optimized HUD update logic to reduce unnecessary updates, only refreshing when changes occur",
+                "Added error handling for the update coroutine to catch and report any issues",
+                "Added nil check functionality to improve performance and stability by setting unused values to nil",
+                "Created resetValues() function to reset the HUD to nil values when the HUD is hidden or turned off",
+                "No longer requires the `asyncHttpRequest` function to check for updates",
+                "Removed dependency on the `requests` and `effil` libraries for update checking",
+                "Added a new `update.txt` file to the configuration folder for update checks",
+                "Using getGxtText to retrieve the full names of Zones and Vehicles directly from the game, eliminating the need to store them within the script"
+            ]
+        },
+        {
+            "version": "1.4.32",
+            "changes": [
+                "Sprint bar now has a \"Stay On\" checkbox to prevent it from always being active when not in use"
+            ]
+        },
+        {
+            "version": "1.4.31",
+            "changes": [
+                "Numerous improvements have been made to the entire script",
+                "Enhanced loading and saving of the configuration file with added error handling and fixes for blank or corrupt config files",
+                "Implemented a function to add parts of the table for future modifications, ensuring seamless upgrades and preserving user settings",
+                "The new function also removes any values in the table that do not exist in the default settings, except for `hud.pos` and `hud.serverhp`",
+                "Support for creating multiple configuration files. You can now create, rename, delete, and copy configurations",
+                "Reverted back to using `sampGetPlayerHealth` and `sampGetPlayerArmor` due to reports of incorrect HP/armor values with the previous method (previously using CHUD textdraws)"
+            ]
+        },
+        {
+            "version": "1.4.30 and earlier",
+            "changes": [
+                "Initial beta release and updates (details not provided)"
+            ]
+        }
+    ]
+}

@@ -1,34 +1,11 @@
 --[[
-    hud.files - the configuration file picker and its confirmation prompts.
-
-    WHAT THIS WAS
-    -------------
-    A combo jammed into a 376x36 footer strip next to two checkboxes, plus a
-    SECOND top-level ImGui window - its own OnFrame subscription, its own
-    centring, its own title - that existed only to ask "are you sure?".
-
-    A whole extra window for a yes/no is what the mods split out of autobind
-    stopped doing: driving, wanted and vstorage put a modal popup inside the
-    window that raised it, so the prompt cannot end up behind its parent, does
-    not need a second cursor consumer, and disappears with the window rather
-    than surviving it (which the old one did - `if not menu.settings[0] ...
-    resetConfirmData()` was there to clean up after exactly that).
-
-    So: a real tab for the file list, and imgui.OpenPopup/BeginPopupModal for
-    the six prompts.
-
-    THE SIX PROMPTS were six copies of the same shape: a line of text, an
-    optional subject, an optional field, a Confirm and a Cancel. One renderer
-    over a spec now - which is also what makes it obvious that four of them
-    have to mark the config list dirty, since four of them change what is in
-    the folder.
-
-    `body` draws whatever sits between the subject and the buttons; `confirm`
-    is what the Confirm button does. Cancel always just clears the prompt,
-    which is why no spec carries one.
+    hud.files - the configuration file picker (a tab) and its six prompts, as
+    modal popups inside the settings window. One renderer over a spec: `body`
+    draws what sits between the subject and the buttons, `confirm` is what
+    Confirm does; Cancel always just clears the prompt.
 ]]
 
-local M = { _VERSION = '0.1.2' }  -- 0.1.2: the update prompt and controls moved to akacross.update_ui
+local M = { _VERSION = '0.1.3' }
 
 local imgui  = require('akacross.mimgui')
 local scaleM = require('akacross.scale')
@@ -52,11 +29,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Prompt state
 -- ---------------------------------------------------------------------------
---[[
-    One table per prompt, exactly as the entry used to hold in `confirmData`.
-    It lives here now because nothing outside this module reads it any more -
-    the second window that did is gone.
-]]
+-- One table per prompt.
 local prompts = {
     open   = {name = ''},
     rename = {name = ''},
@@ -70,12 +43,11 @@ local ORDER = {'add', 'open', 'copy', 'rename', 'delete'}
 
 -- Which prompt the modal should show. nil means no modal.
 local active = nil
--- Raised for one frame so the draw pass can call OpenPopup, which may only be
--- called inside a frame and inside the window the popup belongs to.
+-- Raised for one frame so the draw pass calls OpenPopup (inside a frame, inside
+-- the popup's window).
 local openRequested = false
 
---- Raise a prompt. Called from this module's own rows and, for `update`, from
---- the entry's update check.
+--- Raise a prompt: from this module's rows and, for `update`, the entry's check.
 function M.prompt(key, fields)
     local t = prompts[key]
     if not t then return end
@@ -94,21 +66,13 @@ local function clearPrompt(key)
     if t.name ~= nil then t.name = (key == 'add') and 'new.json' or '' end
     if t.useCurrent ~= nil then t.useCurrent = false end
     t.selectedFile = nil
-    -- The filename box is shared by the add and rename prompts, and it is
-    -- persistent: without this it would still be holding what was typed the
-    -- last time either of them was open.
+    -- The filename box (shared by add and rename) is persistent: clear it.
     clearTextBuf('confirm.filename')
 end
 
---[[
-    Every prompt back to its resting state, and the modal closed. The entry
-    calls this when the settings window closes.
-
-    `except` names one prompt to leave standing. The update prompt is raised by
-    the background version check rather than by a click, so closing the window
-    is not an answer to it - dropping it would lose the notice, and it would
-    not come back until the next launch.
-]]
+-- Every prompt back to rest and the modal closed (the settings window closed).
+-- `except` leaves one standing: the update prompt came from the background
+-- check, and closing the window does not answer it.
 function M.reset(except)
     for i = 1, #ORDER do
         if ORDER[i] ~= except then clearPrompt(ORDER[i]) end
@@ -116,8 +80,7 @@ function M.reset(except)
     if active ~= except then
         active, openRequested = nil, false
     else
-        -- Still pending, and it has to re-arm: OpenPopup was consumed by the
-        -- frame that closed, so without this the modal never reappears.
+        -- Re-arm: OpenPopup was consumed by the frame that closed.
         openRequested = true
     end
 end
@@ -125,17 +88,8 @@ end
 -- ---------------------------------------------------------------------------
 -- The directory scan
 -- ---------------------------------------------------------------------------
---[[
-    This runs in the BEFORE-FRAME hook, which mimgui calls on every frame the
-    window is open. The scan is an lfs.dir over the configs folder plus a
-    linear filesExist() per entry, so it was a full directory enumeration sixty
-    times a second for a list that only changes when a file is added, renamed,
-    copied or deleted.
-
-    Those four places mark it dirty. The one-second floor is what still catches
-    a file dropped into the folder from outside the game, which is the only
-    reason to keep polling at all.
-]]
+-- Runs in the before-frame hook, but only when marked dirty (add, rename, copy,
+-- delete) or once a second (a file dropped in from outside the game).
 local SCAN_INTERVAL = 1.0
 local scanStamp = -math.huge
 local dirty = true
@@ -153,8 +107,7 @@ end
 -- ---------------------------------------------------------------------------
 -- The prompts
 -- ---------------------------------------------------------------------------
--- Only one prompt is ever on screen, so one slot is enough to keep the
--- 'File: "..."' line from being concatenated afresh every frame.
+-- One prompt at a time, so one cached 'File: "..."' line.
 local subjectCache = {value = false, text = ''}
 local function subjectLine(value)
     if subjectCache.value ~= value then
@@ -240,13 +193,8 @@ local SPECS = {
     },
 }
 
---[[
-    The modal.
-
-    MUST be called from inside the settings window's Begin/End pair: OpenPopup
-    and BeginPopupModal are scoped to the current window, and a popup opened
-    outside the window it belongs to never appears.
-]]
+-- The modal, from inside the settings window's Begin/End: a popup opened
+-- outside its window never appears.
 function M.renderModal()
     if not active then return end
     local spec = SPECS[active]
@@ -257,8 +205,7 @@ function M.renderModal()
         imgui.OpenPopup(spec.title)
     end
 
-    -- AlwaysAutoResize: the prompts differ in height by a field or two and a
-    -- fixed size would leave the shortest one mostly empty.
+    -- AlwaysAutoResize: the prompts differ in height.
     if imgui.BeginPopupModal(spec.title, nil,
             imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoSavedSettings) then
         local t = prompts[active]
@@ -278,9 +225,8 @@ function M.renderModal()
         imgui.Spacing()
 
         if imgui.Button(spec.confirmLabel or 'Confirm', imgui.ImVec2(sf(110), 0)) then
-            -- The prompt is cleared BEFORE the action runs for `open` and
-            -- `delete`, both of which reload the config - and a reload can
-            -- replace what the prompt is pointing at.
+            -- Cleared before the action for `open` and `delete`: both reload the
+            -- config, which can replace what the prompt points at.
             local key = active
             spec.confirm(t)
             clearPrompt(key)
@@ -296,8 +242,7 @@ function M.renderModal()
 
         imgui.EndPopup()
     else
-        -- Dismissed by clicking away or pressing Escape. Without this the
-        -- prompt stays `active` and re-opens on the next frame.
+        -- Dismissed (click away, Escape): or it re-opens next frame.
         if not openRequested then
             clearPrompt(active)
             active = nil
@@ -321,8 +266,8 @@ function M.renderFiles()
     style.section('Configuration file')
     imgui.Text('Editing:')
     imgui.SameLine()
-    -- igTextDisabled is printf and this is a filename out of the config, so
-    -- it goes in as an argument: a '%' in a path is legal on Windows.
+    -- igTextDisabled is printf: the filename goes in as an argument ('%' is
+    -- legal in a Windows path).
     imgui.TextDisabled('%s', tostring(settings.JsonFile))
     imgui.Spacing()
 

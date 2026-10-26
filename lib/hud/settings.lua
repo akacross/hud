@@ -1,45 +1,20 @@
 --[[
-    hud.settings - the HUD settings window, tab by tab.
+    hud.settings - the HUD settings window, tab by tab:
 
-    WHAT CHANGED, AND WHY
-    ---------------------
-    The panel this replaces was a 460x76 strip of TEN hand-placed buttons over
-    a fixed 376x289 child, with a 85x392 column of five square icon buttons
-    down the left and a 376x36 footer - every one of those a literal pixel
-    offset passed to SetCursorPos. It worked, and it was the only thing in the
-    akacross set that still looked like that: driving, wanted, vstorage and
-    fastmap all draw a horizontal tab bar over a measured body with a footer,
-    themed by akacross.style.
+        Elements   the bars, icons, stars and the eleven text rows, in one list
+        Anchors    the named anchors elements hang off
+        Server     the server's own textdraws
+        Renderer   the drawing backend
+        Files      the configuration picker, and Update
+        Keybinds   the menu's binds
+        Interface  the shared UI-scale tab
 
-    So this is that shape, and the ten tabs collapse to seven:
-
-        Elements   the seven bars/icons/stars AND the eleven text rows, behind
-                   one list. Eight tabs became one, which is most of why the
-                   strip could go.
-        Anchors    was "Move"
-        Server     the server's own textdraws, was half of "Screen"
-        Renderer   the drawing backend, was the other half
-        Files      the configuration picker, promoted out of the footer combo
-        Keybinds   new - the menu had no keybind at all, only /hud
-        Interface  new - the shared UI-scale tab every other mod carries
-
-    The five side buttons are gone as buttons: Power is a state the header card
-    reports and toggles, Save / Reload / Reset are the footer every other mod
-    has, and Update lives on the Files tab next to the thing it updates.
-
-    THE HEADER CARD is autofps's, and it earns its place for the same reason it
-    does there: this window configures something that is drawing right now, and
-    the two facts that decide whether anything appears on screen at all - is
-    the HUD on, and which renderer is drawing - were previously a green button
-    with no caption and a checkbox three tabs away.
-
-    NO GLOBALS. The entry owns `hud`, `settings` and every callback below and
-    hands them over in setup(); this module reads nothing out of _G. That is
-    the rule the autobind de-globalization pass settled on for new modules, and
-    it is also simply forced here - the entry holds both tables as locals.
+    The header card says whether the HUD is on and which renderer draws it;
+    the footer is Save / Reload / Reset. Everything comes from the entry in
+    setup(); nothing is read from _G.
 ]]
 
-local M = { _VERSION = '0.1.5' }  -- 0.1.5: Renderer > Match refresh rate; 0.1.4: switched off reads as shown only while placing; 0.1.3: the server picker lists Horizon only (Paraiso dropped)
+local M = { _VERSION = '0.1.6' }
 
 local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
@@ -57,12 +32,8 @@ local TEXT_LEN = W.TEXT_LEN
 -- ---------------------------------------------------------------------------
 -- Context
 -- ---------------------------------------------------------------------------
---[[
-    Everything the entry owns. Captured once: `hud` and `settings` are mutated
-    in place by the config layer (applyDefaults overwrites fields, it does not
-    replace the table), so holding the reference is safe across a reload and a
-    reset alike. Anything that CAN be replaced is taken as a function instead.
-]]
+-- Everything the entry owns, captured once (`hud` and `settings` are mutated in
+-- place); anything that can be replaced is taken as a function.
 local ctx = {}
 
 function M.setup(c)
@@ -77,8 +48,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Labels
 -- ---------------------------------------------------------------------------
--- ImGui reads min >= max as "unbounded", which is what v1's
--- `12 * 2000.0, 12 * 2000.0` meant; offsets get a real range.
+-- ImGui reads min >= max as unbounded; offsets get a real range.
 local OFF_MIN, OFF_MAX = -40000, 40000
 local FREE_MIN, FREE_MAX = -24000, 24000
 
@@ -125,24 +95,11 @@ local TIP = {
 -- ---------------------------------------------------------------------------
 -- Header card
 -- ---------------------------------------------------------------------------
---[[
-    autofps's header card, and the reason it is worth carrying across: this
-    window configures something that is drawing on screen right now, and the
-    two facts that decide whether ANY of it appears - the master toggle and
-    which renderer is live - used to be an unlabelled green square and a
-    checkbox on another tab.
-
-    Painted onto the window draw list rather than with PushStyleColor, so there
-    is nothing on ImGui's style stack to unwind if the body below errors.
-]]
+-- The master toggle and the live renderer (akacross.style.card).
 local headCache = {onFor = nil, on = '', fileFor = nil, file = '', rendFor = nil, rend = ''}
 
---[[
-    The three strings the card shows, each rebuilt only when the value behind
-    it changes. akacross.style.card calls these once per frame, so formatting
-    inside them would allocate sixty times a second for text that changes when
-    the user clicks something.
-]]
+-- The card's strings, each rebuilt only when its value changes (card calls
+-- these every frame).
 local function toggleText()
     local hud = ctx.hud
     if headCache.onFor ~= hud.toggle then
@@ -172,21 +129,8 @@ local function rendererText()
     return headCache.rend
 end
 
---[[
-    The line under the toggle. Order matters: the most disabling reason wins,
-    so the user is told the one thing actually stopping the HUD appearing
-    rather than the first fact that happens to be false.
-]]
---[[
-    Keyed on BOTH the count and the renderer, and the whole line is built at
-    once.
-
-    The first version cached the count clause and prepended the renderer name
-    live - `rendererText() .. '  ' .. cached` - which reads as free because
-    both halves are already cached, and is not: the concatenation itself
-    allocates a string on every frame the window is open. The host suite holds
-    this card to 0.05 KB/frame and that one operator was all of it.
-]]
+-- The line under the toggle: the most disabling reason wins. Keyed on the count
+-- and the renderer, built whole (a concatenation per frame allocates).
 local statusCache = {countKey = nil, rendKey = nil, text = ''}
 
 local function statusLine()
@@ -198,8 +142,8 @@ local function statusLine()
     if statusCache.countKey ~= countKey or statusCache.rendKey ~= rendKey then
         statusCache.countKey, statusCache.rendKey = countKey, rendKey
         if not hud.toggle then
-            -- this card is only drawn while the window is open, and the HUD
-            -- then shows its demo values to be placed by
+            -- Only drawn while the window is open, when the HUD shows its demo
+            -- values.
             statusCache.text = 'Switched off - shown while this window is open, to place it'
         elseif count == 0 then
             statusCache.text = 'Every element is switched off'
@@ -225,13 +169,8 @@ end
 -- ---------------------------------------------------------------------------
 -- Shared rows
 -- ---------------------------------------------------------------------------
---[[
-    THE EXTRA TOGGLES an element carries beyond its parts being on or off.
-
-    `altLabel` is for the ones whose caption IS the state - "12 Hour" against
-    "24 Hour". The label doubles as the imgui id, so it changing with the value
-    is deliberate and is how v1 behaved.
-]]
+-- The extra toggles an element carries. `altLabel` is for captions that are the
+-- state ("12 Hour" / "24 Hour"); the label is also the imgui id.
 local ELEMENT_EXTRAS = {
     health    = {{field = 'extended', label = '160 HP',
                   onChange = function(cfg) cfg.max = cfg.extended and 160 or 100 end}},
@@ -249,9 +188,8 @@ local ELEMENT_EXTRAS = {
     speed     = {{field = 'mph', label = 'MPH', altLabel = 'KMH'}},
 }
 
--- Which colour fields each box part has, and what to call them. A field the
--- part does not carry is simply skipped, which is how the vehicle bar is the
--- only one showing its two damage colours.
+-- Which colour fields each box part has (only the vehicle bar has the damage
+-- colours).
 local BOX_COLORS = {
     bar   = {{'color', 'Color'}, {'outline', 'Border'}, {'fade', 'Fade'},
              {'damageMid', '400-700'}, {'damageLow', '0-400'}},
@@ -259,9 +197,8 @@ local BOX_COLORS = {
     stars = {{'color', 'Color'}},
 }
 
---- The anchor this part hangs off. The Selectable label carries the anchor's
---- NAME, which the user can edit, so it is the one string here that cannot be
---- interned - and it is only built while the combo is open.
+--- The anchor this part hangs off. Its label is the anchor's editable NAME, so it
+--- is built (only while the combo is open), not interned.
 local function anchorCombo(id, part)
     local anchors = ctx.hud.anchors
     local current = anchors[part.anchor] or anchors[1]
@@ -289,11 +226,7 @@ local function positionHeadings(withSize)
     end
 end
 
---[[
-    A BOX PART: the bar, the weapon icon, the row of stars.
-
-    One row of offsets and sizes, its anchor, and whatever colours it carries.
-]]
+-- A box part (bar, weapon icon, stars): offsets, sizes, anchor, colours.
 local function boxPartRow(key, cfg, partName, label)
     local part = cfg[partName]
     style.section(label)
@@ -343,13 +276,7 @@ local function boxPartRow(key, cfg, partName, label)
     tooltip(TIP.anchor)
 end
 
---[[
-    A TEXT PART: alignment, flags, face, anchor, offsets, size and colour.
-
-    v1's equivalent took TEN positional indices, because the config kept the
-    same part's fields spread across four arrays in two different index spaces.
-    There is one table now, so there is one argument.
-]]
+-- A text part: alignment, flags, face, anchor, offsets, size and colour.
 local function textPartRow(key, cfg, partName, label)
     local part = cfg[partName]
     local widgetId = key .. partName
@@ -380,8 +307,8 @@ local function textPartRow(key, cfg, partName, label)
     tooltip(TIP.flags)
 
     imgui.SameLine()
-    -- The families akacross.fonts can vouch for, with a filter box inside the
-    -- popup that still accepts a name it cannot. See akacross.ui.fontCombo.
+    -- The families akacross.fonts vouches for, plus a filter box that still
+    -- accepts any name (akacross.ui.fontCombo).
     local face = akui.fontCombo(idFor('##face_', widgetId), part.font, sf(95))
     if face then
         part.font = face
@@ -426,9 +353,8 @@ end
 local function elementToggles(key, cfg, parts)
     for p = 1, #parts do
         if p > 1 then imgui.SameLine() end
-        -- The part labels are unique within an element (Bar/Text, Icon/Ammo/
-        -- Name, Stars/Cash) and only one element draws at a time, so the label
-        -- is its own imgui id.
+        -- Part labels are unique within an element and one element draws at a
+        -- time, so the label is its own id.
         checkbox(parts[p].label, cfg[parts[p].name], 'enabled')
     end
     local extras = ELEMENT_EXTRAS[key]
@@ -447,19 +373,8 @@ end
 -- ---------------------------------------------------------------------------
 -- Tab: Elements
 -- ---------------------------------------------------------------------------
---[[
-    ONE PANE FOR EVERY ELEMENT.
-
-    v1 had a seven-way branch for the bars, a loop for the misc rows and a
-    hand-written block for the weapon and the stars, because the config shape
-    differed per element. Every element is a list of parts now, so this is the
-    same code whichever one is selected - and that is what let the seven bar
-    tabs plus the Other tab become a single list.
-
-    The list is on the left because eighteen entries is more than a tab bar can
-    carry legibly, and because the two groups (things with a shape, and lines
-    of text) read as groups in a list and did not as a 2x5 button grid.
-]]
+-- One pane for every element (each is a list of parts), picked from a list on
+-- the left: eighteen entries, in two groups.
 local selected = 'health'
 
 local LIST_W = 150
@@ -493,31 +408,14 @@ local function renderElementBody(key)
     end
 end
 
--- Reused every frame: two ImVec2 allocations per frame for a pane whose size
--- only changes with the window is exactly what the widget layer exists to
--- avoid.
+-- Reused every frame.
 local listSize = imgui.ImVec2(0, 0)
 local paneSize = imgui.ImVec2(0, 0)
 
---[[
-    `body` is the height the tab bar measured, handed down rather than taken as
-    "whatever is left": this tab draws its own two children, so it is given the
-    height directly instead of being wrapped in one. Nesting it would put a
-    scrollbar inside a scrollbar and let the left-hand list scroll away from
-    the pane it selects.
-]]
---[[
-    The list captions, interned once.
-
-    Built lazily rather than in setup() because icon() cannot answer until the
-    glyph font has been merged into the atlas, which happens in the entry's
-    OnInitialize - after setup() and before the first draw.
-
-    Not a micro-optimisation: eighteen rows, each concatenating a glyph, a
-    label and a '##' id, is thirty-six string allocations on every frame the
-    tab is open. The host suite holds this panel to 0.05 KB/frame and that
-    alone put it over.
-]]
+-- `body` is the height the tab bar measured: this tab draws its own two
+-- children (a wrapping one would nest scrollbars).
+-- The list captions, interned lazily (icon() answers only after OnInitialize
+-- merged the glyphs).
 local listLabels = nil
 
 local function buildListLabels()
@@ -588,8 +486,7 @@ function M.renderAnchors()
     imgui.TextDisabled('attached to it moves with it.')
     imgui.Spacing()
 
-    -- Three unlabelled boxes in a row is a guess about which one is X; the
-    -- headings cost one line and remove it.
+    -- Headings for the three boxes.
     imgui.TextDisabled('Name')
     imgui.SameLine(sf(140))
     imgui.TextDisabled('Left/Right')
@@ -630,8 +527,7 @@ function M.renderAnchors()
 
         imgui.SameLine()
         if k == 1 then
-            -- The first anchor is the fallback for any part whose own anchor
-            -- has gone, so it is the one that cannot be removed.
+            -- The first anchor is every orphaned part's fallback: not removable.
             if imgui.Button('+') then
                 anchors[#anchors + 1] = {name = 'new', x = 500, y = 500}
             end
@@ -660,15 +556,9 @@ function M.renderRenderer()
 
     style.section('Drawing backend')
 
-    --[[
-        Offered only when there is a second one to offer: the ImDrawList
-        backend is an optional dependency, and a checkbox that silently does
-        nothing is worse than a line saying why.
-    ]]
+    -- Offered only when the optional ImDrawList backend is there.
     if drawM.available('imgui') then
-        -- `pendingRenderer or settings.renderer`: the switch happens on the
-        -- next present, and a checkbox that snapped back for one frame in
-        -- between would read as the click not having taken.
+        -- The switch lands on the next present; show the pending choice.
         local live = ctx.pendingRenderer() or settings.renderer
         W.scratchBool[0] = live == 'imgui'
         if imgui.Checkbox('ImGui renderer', W.scratchBool) then
@@ -676,8 +566,7 @@ function M.renderRenderer()
         end
         help(TIP.imguiRenderer)
 
-        -- Asked, not assumed: the native renderer cannot round a corner, so
-        -- while it is drawing this control must not exist to be set.
+        -- Only while the renderer can round corners.
         if drawM.can('rounding') then
             style.labelled('Corner rounding')
             local r = drag1('##rounding', 0.1, 0, 12, hud.rounding or 0)
@@ -703,14 +592,8 @@ end
 -- ---------------------------------------------------------------------------
 -- Tab: Server
 -- ---------------------------------------------------------------------------
---[[
-    Five hand-copied blocks in v1 that differed only in which fields they
-    carry: a toggle, sometimes a second toggle, sometimes a text field, zero to
-    three colours, and sometimes a position pair. Every one of them pushes the
-    same textdraw id back to the server-side draws when anything changes.
-
-    The v2 config named those fields, so the spec names them too.
-]]
+-- One spec per server row: its toggles, text field, colours and position; any
+-- change pushes the row to the live server draws.
 local SERVER_ROWS = {
     {key = 'turf',       draw = 0, label = 'Turf',       pos = true},
     {key = 'turfOwner',  draw = 1, label = 'Turf Owner', pos = true, colors = {'color'}},
@@ -723,22 +606,18 @@ local SERVER_ROWS = {
     {key = 'armorText',  draw = 6, label = 'Armor Text'},
 }
 
--- Column stops, so the toggles, the colours and the positions line up down the
--- panel instead of each row starting wherever the one before it ended. The
--- rows carry different numbers of controls, which is exactly why they cannot
--- be laid out by SameLine() alone.
+-- Column stops, so toggles, colours and positions line up across rows with
+-- different numbers of controls.
 local SRV_COL_EXTRA = 150
 local SRV_COL_FIELD = 280
 local SRV_COL_POS   = 400
 
---- Which server's rows the tab is editing. Follows the detected server, and
---- the picker below overrides it for the rest of the session - so a layout can
---- be set up for a server you are not currently on.
+--- Which server's rows the tab edits: the detected one, unless the picker chose
+--- another for this session (set up a layout for a server you are not on).
 local editingServer = nil
 
---- Pushing a row writes it to the LIVE server's draws, so it only means
---- anything while the tab is editing the server we are actually on. Editing
---- the other one's layout still saves; it just has nothing to write to yet.
+--- Pushing only means anything on the live server; another server's layout
+--- still saves.
 local function noPush() end
 
 local function renderServerRow(row)
@@ -771,8 +650,7 @@ local function renderServerRow(row)
 
     if row.colors then
         for i = 1, #row.colors do
-            -- The logo's colour starts a line of its own; every other row keeps
-            -- its colours next to the toggle.
+            -- The logo's colour starts its own line.
             if row.colorsOnNewLine then
                 if i > 1 then imgui.SameLine() end
             else
@@ -789,9 +667,7 @@ local function renderServerRow(row)
 
     if row.pos then
         imgui.PushItemWidth(sf(68))
-        -- colorsOnNewLine rows have already broken the line, so their position
-        -- pair starts a row of its own rather than being pushed out to the
-        -- column the single-line rows use.
+        -- colorsOnNewLine rows start their position pair on a new row.
         imgui.SameLine(row.colorsOnNewLine and nil or sf(SRV_COL_POS))
         local x = drag1(idFor('##srvx_', row.key), 1, FREE_MIN, FREE_MAX, cfg.x)
         if x then cfg.x = x; push(draw) end
@@ -802,15 +678,9 @@ local function renderServerRow(row)
     end
 end
 
---[[
-    The tab edits ONE server's rows at a time, and says which.
-
-    It follows the detected server, so joining Horizon puts you on Horizon's
-    layout with nothing to click. The picker is there because each server's
-    layout is its own config table, so one cannot be dragged into place from
-    another - and because the server is unknown in single player, which is
-    where people set this up. Horizon is the only one with overrides today.
-]]
+-- The tab edits one server's rows at a time and says which: the detected one,
+-- or the picker's (single player has no server, and that is where people set
+-- this up).
 local SERVER_LABELS = {hrp = 'Horizon'}
 
 local function serverPicker()
@@ -874,14 +744,8 @@ end
 -- ---------------------------------------------------------------------------
 -- Tab: Interface
 -- ---------------------------------------------------------------------------
---[[
-    The shared UI-scale tab, as data - the same shape reports, driving, wanted
-    and fastmap pass, so the mods' Interface tabs are literally the same tab.
-
-    ONE scale, not two: the HUD itself is positioned in screen pixels by the
-    user, so a multiplier over it would move everything they placed. Only the
-    menu scales.
-]]
+-- The shared UI-scale tab. One scale: the HUD is placed in screen pixels, so
+-- only the menu scales.
 local INTERFACE_OPTS
 
 local function interfaceOpts()
@@ -900,8 +764,7 @@ local function interfaceOpts()
             },
         }
     end
-    -- Re-pointed each frame: a config reset is free to hand back a different
-    -- cdata object for the same field.
+    -- Re-pointed each frame: a config reset can swap the cdata.
     INTERFACE_OPTS.uiScale = ctx.uiScale
     return INTERFACE_OPTS
 end
@@ -910,16 +773,13 @@ function M.renderInterface()
     ifaceM.render(interfaceOpts())
 end
 
---- Re-read the pending UI scale from the config. The entry calls this after a
---- reset, which rewrites the scale cdata underneath us; without it the slider
---- would keep showing the pre-reset value and offer to "Apply" it back.
+--- Re-read the pending UI scale after a reset (the cdata is rewritten), or the
+--- slider would offer the old value back.
 function M.resync()
     ifaceM.resync(ctx.uiScale)
 end
 
---- Reset the element list selection. A config reload can drop the element that
---- was selected, and a pane pointed at a key that no longer exists would show
---- its "not in the loaded configuration" line forever.
+--- Reset the element selection: a reload can drop the selected element.
 function M.resetSelection()
     if not (ctx.hud and ctx.hud.elements and ctx.hud.elements[selected]) then
         selected = ctx.Spec and ctx.Spec.tabs[1] or 'health'
