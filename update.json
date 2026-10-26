@@ -1,10 +1,10 @@
 {
-    "version": "1.4.52",
-    "lastversion": "1.4.51",
+    "version": "1.4.53",
+    "lastversion": "1.4.52",
     "updatedBy": "akacross",
-    "date": "10/16/26",
-    "time": "06:56",
-    "timestamp": 1792148211,
+    "date": "10/26/26",
+    "time": "17:38",
+    "timestamp": 1793050680,
     "modules": {
         "assets": {
             "hud/weapons.dds": {
