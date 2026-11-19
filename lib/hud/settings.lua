@@ -14,7 +14,7 @@
     setup(); nothing is read from _G.
 ]]
 
-local M = { _VERSION = '0.1.6' }
+local M = { _VERSION = '0.1.7' }
 
 local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
@@ -73,18 +73,13 @@ local TIP = {
     size = 'Width and height of the box, in screen pixels.',
     font = 'Pick from the families installed on your system, or type any name -\n' ..
            'the box inside the list filters it, and ENTER accepts what you typed.\n' ..
-           'A name that is not installed is substituted separately by each\n' ..
-           'renderer, so the two can disagree; /hud render reports what each one\n' ..
-           'resolved to.',
+           'A name that is not installed is substituted; /hud render reports\n' ..
+           'what it resolved to.',
     flags = 'Bold and italics use the real font files. Border and shadow are\n' ..
             'drawn by the script.',
-    fontSize = 'Point size, as the game measures it - not pixels. Both renderers\n' ..
-               'translate it the same way.',
+    fontSize = 'Point size, as the game measures it - not pixels.',
     max = 'The value the bar reads as full.',
-    rounding = 'Rounds the corners of every bar. Only the ImGui renderer can do\n' ..
-               'this; the game renderer draws square corners and ignores it.',
-    imguiRenderer = 'Draws the bars, icons, stars and text through ImGui instead of the\n' ..
-                    'game renderer: smoothed edges and proper transparency.',
+    rounding = 'Rounds the corners of every bar.',
     matchRefresh = "Redraw the HUD at your monitor's refresh rate instead of 60 times a second.\n" ..
                    'Smoother draining bars (sprint, breath) on a 120 or 144 Hz screen, for a\n' ..
                    'little frame time. No difference on a 60 Hz screen.',
@@ -121,10 +116,10 @@ local function fileText()
 end
 
 local function rendererText()
-    local live = ctx.activeRenderer and ctx.activeRenderer() or 'native'
+    local live = ctx.activeRenderer and ctx.activeRenderer() or 'none'
     if headCache.rendFor ~= live then
         headCache.rendFor = live
-        headCache.rend = (live == 'imgui') and 'ImGui renderer' or 'Game renderer'
+        headCache.rend = (live == 'imgui') and 'ImGui renderer' or 'No renderer (mimgui unavailable)'
     end
     return headCache.rend
 end
@@ -554,31 +549,17 @@ end
 function M.renderRenderer()
     local hud, settings, drawM = ctx.hud, ctx.settings, ctx.drawM
 
-    style.section('Drawing backend')
+    style.section('Drawing')
 
-    -- Offered only when the optional ImDrawList backend is there.
-    if drawM.available('imgui') then
-        -- The switch lands on the next present; show the pending choice.
-        local live = ctx.pendingRenderer() or settings.renderer
-        W.scratchBool[0] = live == 'imgui'
-        if imgui.Checkbox('ImGui renderer', W.scratchBool) then
-            ctx.setPendingRenderer(W.scratchBool[0] and 'imgui' or 'native')
-        end
-        help(TIP.imguiRenderer)
-
-        -- Only while the renderer can round corners.
-        if drawM.can('rounding') then
-            style.labelled('Corner rounding')
-            local r = drag1('##rounding', 0.1, 0, 12, hud.rounding or 0)
-            if r then hud.rounding = r end
-            style.endLabelled()
-            help(TIP.rounding)
-        end
-    else
-        imgui.TextDisabled('ImGui renderer unavailable (akacross.draw_imgui did not load)')
+    if drawM.can('rounding') then
+        style.labelled('Corner rounding')
+        local r = drag1('##rounding', 0.1, 0, 12, hud.rounding or 0)
+        if r then hud.rounding = r end
+        style.endLabelled()
+        help(TIP.rounding)
     end
 
-    -- either renderer: how often the HUD is recorded (hudRefresh in hud.lua)
+    -- how often the HUD is recorded (hudRefresh in hud.lua)
     checkbox('Match refresh rate', settings, 'matchRefresh')
     help(TIP.matchRefresh)
 

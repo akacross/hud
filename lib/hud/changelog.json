@@ -1,6 +1,15 @@
 {
     "entries": [
         {
+            "version": "1.4.54",
+            "changes": [
+                "The HUD reads health, ammo, zone and time only as often as it redraws, so it costs less per frame.",
+                "Its text always draws with mimgui. The old renderer setting is gone; a saved choice is dropped.",
+                "Keybinds: left and right Shift, Ctrl and Alt are separate keys, and a modifier on its own can be a bind.",
+                "Built on shared runtime 1.1.0: if a later runtime drops something this version needs, it keeps running on its own copy of the older files until it updates."
+            ]
+        },
+        {
             "version": "1.4.53",
             "changes": [
                 "The akacross libraries it shares with the other akacross mods now update on their own, as Shared runtime in Interface > Updates: a fix to them no longer waits for a new version of this mod."

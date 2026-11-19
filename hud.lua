@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.53")
+script_version("1.4.54")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hud")
 
@@ -100,9 +100,8 @@ local DEPENDENCIES = {
 --[[
     The assets this release draws with, for the release manifest. Literal
     paths and URLs: the generator reads this table from the file. The weapon
-    icons are one DXT5 atlas (1024x1024, 128px cells), drawn by the ImGui
-    renderer through draw.textureUV; the native renderer cannot sample a
-    sub-rectangle and uses the per-icon files.
+    icons are one DXT5 atlas (1024x1024, 128px cells), drawn through
+    draw.textureUV; the per-icon files stand in when the atlas is missing.
 ]]
 local ASSETS = {
     {
@@ -113,7 +112,7 @@ local ASSETS = {
             url = 'https://gitlab.com/akacross/assets/-/raw/main/hud_weapons.png',
         },
     },
-    -- The native renderer's per-icon files; literal, one per line, for the
+    -- The per-icon files, for a missing atlas; literal, one per line, for the
     -- generator.
     {path = 'hud/weapons/0.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/0.dds', fallback = {path = 'hud/weapons/0.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/0.png'}},
     {path = 'hud/weapons/1.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/1.dds', fallback = {path = 'hud/weapons/1.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/1.png'}},
@@ -386,8 +385,6 @@ local settings_defaultSettings = {
     version = SCHEMA_VERSION,
     JsonFile = 'hud.json',
     autosave = false,
-    -- Which akacross.draw backend draws the HUD, by name (drawM.list()).
-    renderer = 'native',
     -- The settings window's scale on top of the resolution factor (1.0 = auto
     -- only). Here, not in the HUD config: it must survive switching HUD
     -- files. The HUD itself is placed in screen pixels and does not follow it.
@@ -552,8 +549,7 @@ local hud_defaultSettings = {
     toggle = true,
     defaultHud = false,
 
-    -- Bar corner rounding in pixels. ImGui renderer only (the Screen tab
-    -- offers it only there).
+    -- Bar corner rounding in pixels.
     rounding = 3,
 
     -- The named anchors elements hang off.
@@ -850,37 +846,37 @@ playerM.setCompass(directionData)
 -- Whom the HUD follows (hud.values reads it; the spectate events write it).
 local spectateData = hudValuesM.spectateData
 
--- Forward-declared: defined below the font cache and texture loader it needs.
-local applyRenderer
-
 -- Forward-declared: it reads the font slots built further down.
 local renderReport
-
--- The renderer the Screen tab asked for, applied on the next present: never
--- inside mimgui's frame, whose draw list still points at the textures a
--- switch releases. onD3DPresent runs outside that frame.
-local pendingRenderer = nil
 
 -- HUD Initialization
 local function initializeHud()
     displayHud(hud.defaultHud)
-    -- Before the first font or texture is made (see applyRenderer).
-    applyRenderer(settings.renderer)
     loadFonts()
     loadTextures()
     -- One sweep for all seven rows (hud.server's slot cache keeps re-applies cheap).
     hudServerM.apply()
 end
 
+--- Forward-declared: the pass's record rate, defined with the pass.
+local hudRefresh
+
 -- Update Thread
 local function createUpdateThread()
     if not hudUpdateThread or coroutine.status(hudUpdateThread) == "dead" then
         hudUpdateThread = coroutine.create(function()
             local fpsUpdateTime = os.clock() + 1
+            local valuesDue = 0
             while true do wait(5)
                 playerM.feedSprint(isButtonPressed(h, gkeys.player.SPRINT))
-                hudValuesM.update()
-                if os.clock() >= fpsUpdateTime then
+                -- read as often as the pass records them, not every other frame
+                local now = os.clock()
+                if now >= valuesDue then
+                    hudValuesM.update()
+                    local hz = hudRefresh()
+                    valuesDue = hz and now + 1 / hz or 0
+                end
+                if now >= fpsUpdateTime then
                     fps = fps_counter
                     fps_counter = 0
                     fpsUpdateTime = os.clock() + 1
@@ -1031,8 +1027,7 @@ function renderBar(x, y, bar, value, maxValue)
 end
 
 -- The weapon icon atlas: one 1024x1024 DXT5 sheet, 128px cells in weapon-id
--- order (19-21 skipped), power-of-two so D3D9 does not rescale it. Only the
--- ImGui renderer can draw a cell; the native one uses the per-file icons.
+-- order (19-21 skipped), power-of-two so D3D9 does not rescale it.
 local ICON_CELL, ICON_COLS, ICON_SHEET = 128, 8, 1024
 
 --- The cell for a weapon id, as UVs. nil for an id the sheet does not carry.
@@ -1214,13 +1209,14 @@ local function hudDrawPass()
 end
 
 drawM.central('hud:main', 100)
--- Recorded at 60 Hz: the pass only pictures values the update thread keeps
--- (every 5 ms); the host repaints the last commands in between and hud's frame
--- is held. Every frame while elements can be dragged; at the monitor's rate
+-- Recorded at 60 Hz: the pass only pictures values the update thread reads at
+-- the same rate; the host repaints the last commands in between and hud's frame
+-- is held. Every frame near a dragged element; at the monitor's rate
 -- with Match refresh rate on (settings.matchRefresh).
 local HUD_HZ = 60
-local function hudRefresh()
-    if windowM.editing() or anyAnchorMoving() or (textEditor and textEditor:standalone()) then return nil end
+function hudRefresh()
+    if anyAnchorMoving() or (textEditor and textEditor:standalone()) then return nil end
+    if windowM.editing() and hudEditBusy() then return nil end
     return settings.matchRefresh and windowM.displayHz() or HUD_HZ
 end
 drawM.attach(hudDrawPass, hudVisible, {refresh = hudRefresh})
@@ -1228,13 +1224,6 @@ drawM.attach(hudDrawPass, hudVisible, {refresh = hudRefresh})
 -- OnD3DPresent
 function onD3DPresent()
     fps_counter = fps_counter + 1
-
-    -- Outside any imgui frame, which is the whole point of the deferral.
-    if pendingRenderer then
-        local name = pendingRenderer
-        pendingRenderer = nil
-        applyRenderer(name)
-    end
 
     -- placingHud: shown while it is placed even when switched off
     hudOn = (hud.toggle or placingHud()) and not (isPauseMenuActive() or sampIsScoreboardOpen()
@@ -1247,7 +1236,7 @@ end
 -- not also toggle the menu), then Escape.
 function onWindowMessage(msg, wparam, lparam)
     -- An armed rebind takes the key first (Escape cancels it).
-    if bindSet:message(msg, wparam) then return end
+    if bindSet:message(msg, wparam, lparam) then return end
     -- Escape closes the focused menu instead of opening the pause screen.
     if windowM.escapeKey(msg, wparam, lparam) then return end
 end
@@ -1469,9 +1458,7 @@ hudSettingsM.setup{
     displayHud = function(on) return displayHud(on) end,
     toggleAnchorMove = function(anchor) return toggleAnchorMove(anchor) end,
     isAnchorMoving = function(anchor) return isAnchorMoving(anchor) end,
-    pendingRenderer = function() return pendingRenderer end,
-    setPendingRenderer = function(name) pendingRenderer = name end,
-    activeRenderer = function() return drawM.backend and drawM.backend() or settings.renderer end,
+    activeRenderer = function() return drawM.backend() end,
     enabledCount = enabledCount,
     onScaleChanged = function() app:requestScale() end,
 }
@@ -1813,7 +1800,7 @@ function loadTextures()
         return
     end
 
-    -- The native renderer's path: one texture per icon, the .dds preferred.
+    -- No atlas: one texture per icon, the .dds preferred.
     assets.weapTextures = assets.weapTextures or {}
     for i = 0, 48 do
         if not assets.weapTextures[i] then
@@ -1853,9 +1840,8 @@ function renderReport()
         end
     end
 
-    -- The same string measured by both renderers, per face: a width that
-    -- differs is a size mapping or a substituted typeface (fixable); a look
-    -- that differs at the same width is the rasteriser.
+    -- The same string measured per face: a width far off the config size is
+    -- a substituted typeface.
     local SAMPLE = 'ABCabc0123'
     local seen = {}
     lines[#lines + 1] = ('metrics for %q:'):format(SAMPLE)
@@ -1878,17 +1864,9 @@ function renderReport()
                         local liveH = live and drawM.height(live) or 0
                         if live then drawM.releaseFont(live) end
 
-                        -- The native layer, whether or not it is the one drawing.
-                        local nat = renderM.acquire(partCfg.font, partCfg.size, flags)
-                        local natW = nat and renderM.measure(nat, renderM.plain(SAMPLE)) or 0
-                        local natH = nat and renderM.height(nat) or 0
-                        if nat then renderM.release(nat) end
-
-                        local drift = (natW > 0) and (liveW / natW) or 0
-                        lines[#lines + 1] = ('  %-12s %2spx flags %-2d  %s %5.1fx%-5.1f  native %5.1fx%-5.1f  %s')
+                        lines[#lines + 1] = ('  %-12s %2spx flags %-2d  %s %5.1fx%-5.1f')
                             :format(tostring(partCfg.font), tostring(partCfg.size), flags,
-                                    drawM.backend(), liveW, liveH, natW, natH,
-                                    drift > 0 and ('%.0f%% wide'):format(drift * 100) or 'no native font')
+                                    drawM.backend(), liveW, liveH)
                     end
                 end
             end
@@ -1934,24 +1912,6 @@ local function releaseFonts()
         rec.font, rec.spec, rec.height = nil, nil, 0
         rec.value, rec.text, rec.width = nil, '', 0
     end
-end
-
--- Switch renderers. Order is everything: fonts and textures belong to the
--- backend that made them, so all are released while the old one is active,
--- then the switch. An unknown name falls back to native.
-function applyRenderer(name)
-    if not drawM.available(name) then name = 'native' end
-    settings.renderer = name
-    if drawM.backend() == name then return false end
-
-    releaseFonts()
-    releaseTextures()
-
-    drawM.use(name)
-
-    loadFonts()
-    loadTextures()
-    return true
 end
 
 -- What the HUD shows - the value tables and their readers - is hud.values.
@@ -2039,7 +1999,10 @@ end
 local EDIT_LINE = 0xFFF2B82E
 -- A switched-off part, drawn while placing, is outlined in grey.
 local EDIT_LINE_HIDDEN = 0xA0B4B4BA
+-- Every outline as last drawn: x, y, w, h in a row.
+local editRects, editRectCount = {}, 0
 function hudEditOutlines()
+    local n = 0
     local list = Spec.list
     for i = 1, #list do
         local spec = list[i]
@@ -2057,10 +2020,37 @@ function hudEditOutlines()
                     drawM.box(x - 2, y + h, w + 4, 2, line)
                     drawM.box(x - 2, y - 2, 2, h + 4, line)
                     drawM.box(x + w, y - 2, 2, h + 4, line)
+                    editRects[n + 1], editRects[n + 2], editRects[n + 3], editRects[n + 4] = x, y, w, h
+                    n = n + 4
                 end
             end
         end
     end
+    editRectCount = n
+end
+
+-- How near an outline or anchor (px) the pointer brings back every pass.
+local EDIT_NEAR = 16
+--- While the layout is edited: a drag, or the pointer by something it can grab.
+function hudEditBusy()
+    if dragging then return true end
+    local mx, my = getCursorPos()
+    for i = 1, editRectCount, 4 do
+        local x, y = editRects[i], editRects[i + 1]
+        if mx >= x - EDIT_NEAR and mx <= x + editRects[i + 2] + EDIT_NEAR
+           and my >= y - EDIT_NEAR and my <= y + editRects[i + 3] + EDIT_NEAR then
+            return true
+        end
+    end
+    local anchors = hud.anchors
+    for i = 1, #anchors do
+        local a = anchors[i]
+        if mx >= a.x - EDIT_NEAR and mx <= a.x + ANCHOR_HANDLE + EDIT_NEAR
+           and my >= a.y - EDIT_NEAR and my <= a.y + ANCHOR_HANDLE + EDIT_NEAR then
+            return true
+        end
+    end
+    return false
 end
 
 function hudMove()
