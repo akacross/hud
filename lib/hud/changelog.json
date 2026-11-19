@@ -1,6 +1,12 @@
 {
     "entries": [
         {
+            "version": "1.4.55",
+            "changes": [
+                "Built on shared runtime 1.2.0, so it runs on the shared runtime again instead of a pinned copy of 1.1.0."
+            ]
+        },
+        {
             "version": "1.4.54",
             "changes": [
                 "The HUD reads health, ammo, zone and time only as often as it redraws, so it costs less per frame.",
