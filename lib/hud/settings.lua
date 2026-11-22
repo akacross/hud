@@ -14,7 +14,7 @@
     setup(); nothing is read from _G.
 ]]
 
-local M = { _VERSION = '0.1.7' }
+local M = { _VERSION = '0.1.8' }
 
 local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
@@ -587,6 +587,28 @@ local SERVER_ROWS = {
     {key = 'armorText',  draw = 6, label = 'Armor Text'},
 }
 
+-- Row-based servers: every row hides, moves, recolours and resizes; `draw` is
+-- the row key hud.server applies.
+local ROW_SPEC = function(key, label)
+    return {key = key, draw = key, label = label, pos = true, scale = true,
+            extra = {field = 'customColor', label = 'Recolour##' .. key}, colors = {'color'}}
+end
+local SERVER_ROWS_BY = {
+    hrp = SERVER_ROWS,
+    urp = {
+        ROW_SPEC('turf', 'Turf'),
+        ROW_SPEC('zone', 'Zone'),
+        ROW_SPEC('clock', 'Server Time'),
+        ROW_SPEC('hpText', 'HP Text'),
+        ROW_SPEC('armorText', 'Armor Text'),
+        (function()
+            local r = ROW_SPEC('logo', 'Logo')
+            r.logoExtras = true
+            return r
+        end)(),
+    },
+}
+
 -- Column stops, so toggles, colours and positions line up across rows with
 -- different numbers of controls.
 local SRV_COL_EXTRA = 150
@@ -629,7 +651,20 @@ local function renderServerRow(row)
         imgui.PopItemWidth()
     end
 
-    if row.colors then
+    if row.scale then
+        -- Recolour's swatch follows its checkbox; the size sits in the field column.
+        imgui.SameLine()
+        local value = colorEdit(idFor2('##srvcolor_', row.key, 'color'), cfg.color, false)
+        if value then
+            cfg.color = value
+            if cfg.customColor then push(draw) end
+        end
+        imgui.SameLine(sf(SRV_COL_FIELD))
+        imgui.PushItemWidth(sf(95))
+        local scale = drag1(idFor('##srvscale_', row.key), 0.01, 0.1, 5, cfg.scale or 1)
+        if scale then cfg.scale = scale; push(draw) end
+        imgui.PopItemWidth()
+    elseif row.colors then
         for i = 1, #row.colors do
             -- The logo's colour starts its own line.
             if row.colorsOnNewLine then
@@ -657,12 +692,37 @@ local function renderServerRow(row)
         if y then cfg.y = y; push(draw) end
         imgui.PopItemWidth()
     end
+
+    if row.logoExtras then
+        -- Second line: the banner text and the box beside it.
+        imgui.Dummy(imgui.ImVec2(sf(20), 0))
+        imgui.SameLine(sf(SRV_COL_EXTRA))
+        if checkbox('Recolour box', cfg, 'customBoxColor') then push(draw) end
+        imgui.SameLine()
+        local box = colorEdit(idFor2('##srvcolor_', row.key, 'boxColor'), cfg.boxColor, false)
+        if box then
+            cfg.boxColor = box
+            if cfg.customBoxColor then push(draw) end
+        end
+        imgui.SameLine(sf(SRV_COL_POS))
+        if checkbox('Custom##srvlogotext', cfg, 'custom') then push(draw) end
+        imgui.SameLine()
+        imgui.PushItemWidth(sf(110))
+        local id = idFor('##srvtext_', row.key)
+        local buf = textBuf(id, cfg.text)
+        if imgui.InputText(id, buf, TEXT_LEN, imgui.InputTextFlags.EnterReturnsTrue) then
+            cfg.text = textValue(buf)
+            push(draw)
+        end
+        releaseTextBuf(id)
+        imgui.PopItemWidth()
+    end
 end
 
 -- The tab edits one server's rows at a time and says which: the detected one,
 -- or the picker's (single player has no server, and that is where people set
 -- this up).
-local SERVER_LABELS = {hrp = 'Horizon'}
+local SERVER_LABELS = {hrp = 'Horizon', urp = 'Unity Roleplay'}
 
 local function serverPicker()
     local list = ctx.servers and ctx.servers() or {}
@@ -709,16 +769,21 @@ function M.renderServer()
     end
     imgui.Spacing()
 
+    local rows = SERVER_ROWS_BY[editingServer] or SERVER_ROWS
     imgui.TextDisabled('Draw')
     imgui.SameLine(sf(SRV_COL_EXTRA))
     imgui.TextDisabled('Colour')
+    if rows ~= SERVER_ROWS then
+        imgui.SameLine(sf(SRV_COL_FIELD))
+        imgui.TextDisabled('Size')
+    end
     imgui.SameLine(sf(SRV_COL_POS))
     imgui.TextDisabled('Left/Right')
     imgui.SameLine(sf(SRV_COL_POS + 82))
     imgui.TextDisabled('Up/Down')
 
-    for i = 1, #SERVER_ROWS do
-        renderServerRow(SERVER_ROWS[i])
+    for i = 1, #rows do
+        renderServerRow(rows[i])
     end
 end
 

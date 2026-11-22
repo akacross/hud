@@ -12,7 +12,7 @@
         adopt(profile)              rpM.onProfile's listener
         active() / activeId()       the live server's descriptor / id, or nil
         ORDER, SERVERS              the Server tab's picker
-        onShowTextDraw(id, data), onTextDrawSetString(id, text)
+        onShowTextDraw(id, data), onTextDrawSetString(id, text), onTextDrawHide(id)
         apply([row])                re-apply the overrides (the slot cache,
                                     else a pool sweep)
         invalidateSlots(), slotMatches(slot)
@@ -21,7 +21,7 @@
         report([filter])            /hud td
 ]]
 
-local M = { _VERSION = '0.1.0' }
+local M = { _VERSION = '0.2.0' }
 
 local okT, textdrawM = pcall(require, 'akacross.textdraw')
 if not okT then textdrawM = nil end
@@ -44,6 +44,8 @@ end
 -- Forward declarations: defined with the pool sweep further down.
 local srvInvalidateSlots, srvTextDraws, srvSlotMatches
 local srvId, srvKnown
+-- Row profiles' remembered slots: slot -> {row, color = server ARGB, scale written}.
+local rowSlots = {}
 
 --- A server row shows at its configured place while the HUD is placed, even
 --- when switched off; hudValues re-applies the rows when placing starts or ends.
@@ -113,12 +115,27 @@ local SERVERS = {
         hpPool = 5000000,
         hpMax  = 100,
     },
-    -- No Unity Roleplay entry: a profile without one leaves the server HUD
-    -- alone. Unity's is written from a `/hud td` capture, like Horizon's.
+    -- Captured 2026-11-22 from the live server; every row can be hidden,
+    -- moved, recoloured and resized.
+    urp = {
+        id = 'urp', cfg = 'urp', label = 'Unity Roleplay',
+        verified = true,
+        rows = {
+            {key = 'turf',      w = 0.2,  h = 0.95, x = 95,  y = 306,  gxt = 'turfText'},
+            {key = 'zone',      w = 0.25, h = 1.8,  x = 95,  y = 319},
+            {key = 'clock',     w = 0.31, h = 1.1,  x = 577, y = 24,   gxt = 'wwText'},
+            {key = 'armorText', w = 0.17, h = 0.75, x = 577, y = 44.5},
+            {key = 'hpText',    w = 0.17, h = 0.75, x = 577, y = 66.5},
+            -- The banner shares the turf's letter size (right-aligned at the top).
+            {key = 'logo',      w = 0.2,  h = 0.95, x = 633, y = 2,    text = 'UNITYRP.NET'},
+            {key = 'logoBox',   w = 0.48, h = 1.12, x = 636, y = 3,    sprite = 'LD_SPAC:white',
+             sx = 2, sy = 7.5, follow = 'logo'},
+        },
+    },
 }
 
 --- A fixed order for the settings picker.
-local SERVER_ORDER = {'hrp'}
+local SERVER_ORDER = {'hrp', 'urp'}
 
 -- Which server is live (akacross.rp, from the server name). Nothing touches a
 -- server textdraw until it is known: the turf signature is shared, and an
@@ -150,6 +167,7 @@ function M.adopt(profile)
     srvId = known and profile.id or srvId
     srvKnown = known
     srvInvalidateSlots()
+    for k in pairs(rowSlots) do rowSlots[k] = nil end
     if known then
         local entry = SERVERS[profile.id]
         if entry.verified then
@@ -164,6 +182,205 @@ function M.adopt(profile)
     elseif profile then
         log.info("server: %s - no textdraw overrides for it, leaving the server HUD alone", profile.name)
     end
+end
+
+--[[
+    Row-based profiles (SERVERS entries with `rows`): each row is one draw,
+    matched by letter size within a tolerance; rows sharing a size are told
+    apart by position, then text. A row with `sprite` matches only that
+    sprite at its place; `follow` rows move, hide and scale with their owner
+    row and keep their settings in it. A matched slot is remembered with its
+    role, the server's colour and text and the scale written to it, so a
+    moved or resized draw is still recognised.
+]]
+local NEAR = 1e-3
+
+local function near(a, b) return math.abs(a - b) < NEAR end
+
+local function rowScale(rcfg)
+    local s = tonumber(rcfg and rcfg.scale) or 1
+    return s > 0 and s or 1
+end
+
+--- The settings a row reads (its owner's for a follow row).
+local function rowCfg(cfg, row) return cfg[row.follow or row.key] end
+
+local function rowByKey(s, key)
+    for i = 1, #s.rows do
+        if s.rows[i].key == key then return s.rows[i] end
+    end
+end
+
+--- Where a row is configured to sit.
+local function rowPlace(s, cfg, row)
+    local rcfg = rowCfg(cfg, row)
+    if not row.follow then return rcfg.x, rcfg.y end
+    local owner, scale = rowByKey(s, row.follow), rowScale(rcfg)
+    return rcfg.x + (row.x - owner.x) * scale, rcfg.y + (row.y - owner.y) * scale
+end
+
+local function rowSized(row, w, h, scale)
+    if row.sprite then return near(w, row.w) and near(h, row.h) end
+    return (near(w, row.w) and near(h, row.h))
+        or (near(w, row.w * scale) and near(h, row.h * scale))
+end
+
+local function rowAt(s, cfg, row, x, y)
+    if near(x, row.x) and near(y, row.y) then return true end
+    local cx, cy = rowPlace(s, cfg, row)
+    return near(x, cx) and near(y, cy)
+end
+
+local function rowTexted(cfg, row, text)
+    if not row.text then return false end
+    local rcfg = rowCfg(cfg, row)
+    return text == row.text or (rcfg.custom and text == rcfg.text)
+end
+
+-- The row a draw is, from its size, position and text.
+local function rowClassify(s, cfg, w, h, x, y, text)
+    local cands = {}
+    for i = 1, #s.rows do
+        local row = s.rows[i]
+        if rowSized(row, w, h, rowScale(rowCfg(cfg, row)))
+           and (not row.sprite or (text == row.sprite and rowAt(s, cfg, row, x, y))) then
+            cands[#cands + 1] = row
+        end
+    end
+    if #cands <= 1 then return cands[1] end
+    for i = 1, #cands do
+        if rowAt(s, cfg, cands[i], x, y) then return cands[i] end
+    end
+    for i = 1, #cands do
+        if rowTexted(cfg, cands[i], text) then return cands[i] end
+    end
+    return nil
+end
+
+--- The text a row with `text` should show: the custom one, else the server's.
+local function rowText(info, rcfg)
+    if rcfg.custom and rcfg.text and rcfg.text ~= '' then return rcfg.text end
+    return info.text or info.row.text
+end
+
+-- Remember the server's own text (never our custom one).
+local function rowStashText(info, rcfg, text)
+    if info.row.text and text and text ~= '' and not (rcfg.custom and text == rcfg.text) then
+        info.text = text
+    end
+end
+
+-- Write a row's configured place, size, colour and text to a remembered slot.
+local function rowWrite(s, cfg, slot, info)
+    local row, rcfg = info.row, rowCfg(cfg, info.row)
+    local w, h, color = sampTextdrawGetLetterSizeAndColor(slot)
+    if info.color == nil then info.color = color end
+    local scale = rowScale(rcfg)
+    info.scale = scale
+    if row.sprite then
+        sampTextdrawSetLetterSizeAndColor(slot, w, h,
+            rcfg.customBoxColor and rcfg.boxColor or info.color)
+        local box, boxColor = sampTextdrawGetBoxEnabledColorAndSize(slot)
+        sampTextdrawSetBoxColorAndSize(slot, box, boxColor, row.sx * scale, row.sy * scale)
+    else
+        sampTextdrawSetLetterSizeAndColor(slot, row.w * scale, row.h * scale,
+            rcfg.customColor and rcfg.color or info.color)
+        if row.text then sampTextdrawSetString(slot, rowText(info, rcfg)) end
+    end
+    if srvRowShown(rcfg) then
+        sampTextdrawSetPos(slot, rowPlace(s, cfg, row))
+    else
+        sampTextdrawSetPos(slot, -100, -100)
+    end
+end
+
+local function rowCapture(row, text)
+    if row.gxt and text and text ~= '' then setGxtEntry(row.gxt, text) end
+end
+
+local function rowOnShow(s, cfg, id, data)
+    local row = rowClassify(s, cfg, data.letterWidth, data.letterHeight,
+        data.position.x, data.position.y, data.text)
+    if not row then
+        rowSlots[id] = nil
+        return nil
+    end
+    local info = {row = row}
+    rowSlots[id] = info
+    rowCapture(row, data.text)
+    local rcfg = rowCfg(cfg, row)
+    rowStashText(info, rcfg, data.text)
+    local scale = rowScale(rcfg)
+    if row.sprite then
+        data.lineWidth, data.lineHeight = row.sx * scale, row.sy * scale
+    else
+        data.letterWidth, data.letterHeight = row.w * scale, row.h * scale
+        if row.text then data.text = rowText(info, rcfg) end
+    end
+    if srvRowShown(rcfg) then
+        data.position.x, data.position.y = rowPlace(s, cfg, row)
+    else
+        data.position.x, data.position.y = -100, -100
+    end
+    -- The colour is read back once the draw exists (the RPC's is in another order).
+    lua_thread.create(function()
+        wait(1)
+        if rowSlots[id] == info and sampTextdrawIsExists(id) and srv() == s then
+            rowWrite(s, srvCfg(), id, info)
+        end
+    end)
+    return {id, data}
+end
+
+local function rowOnSetString(id, text)
+    local info = rowSlots[id]
+    if not info then return end
+    rowCapture(info.row, text)
+    if info.row.text then
+        local rcfg = rowCfg(srvCfg(), info.row)
+        rowStashText(info, rcfg, text)
+        return {id, rowText(info, rcfg)}
+    end
+end
+
+-- One slot of a row profile: remembered, else classified. `only` is a row key
+-- (a follow row goes with its owner), 'probe' (match, write nothing) or nil.
+local function rowApplySlot(s, cfg, slot, only)
+    if not sampTextdrawIsExists(slot) then
+        rowSlots[slot] = nil
+        return false
+    end
+    local w, h = sampTextdrawGetLetterSizeAndColor(slot)
+    local info = rowSlots[slot]
+    if info and not rowSized(info.row, w, h, info.scale or 1) then info = nil end
+    if not info then
+        local x, y = sampTextdrawGetPos(slot)
+        local text = sampTextdrawGetString(slot)
+        local row = rowClassify(s, cfg, w, h, x, y, text)
+        if not row then
+            rowSlots[slot] = nil
+            return false
+        end
+        info = {row = row, scale = rowScale(rowCfg(cfg, row))}
+        rowSlots[slot] = info
+        rowCapture(row, text)
+        rowStashText(info, rowCfg(cfg, row), text)
+    end
+    if only == nil or only == (info.row.follow or info.row.key) then
+        rowWrite(s, cfg, slot, info)
+    end
+    return true
+end
+
+local function rowTurfColor()
+    for slot, info in pairs(rowSlots) do
+        if info.row.key == 'turf' and sampTextdrawIsExists(slot) then
+            if info.color then return info.color end
+            local _, _, color = sampTextdrawGetLetterSizeAndColor(slot)
+            return color
+        end
+    end
+    return nil
 end
 
 -- Handle TextDraws
@@ -324,6 +541,9 @@ function M.onShowTextDraw(id, data)
     -- Something new is drawn: the next re-apply sweeps.
     srvInvalidateSlots()
 
+    local s = srv()
+    if s and s.rows then return rowOnShow(s, srvCfg(), id, data) end
+
     for i = 1, #TEXTDRAW_HANDLERS do
         local handled, result = TEXTDRAW_HANDLERS[i](id, data)
         if handled then
@@ -332,11 +552,21 @@ function M.onShowTextDraw(id, data)
     end
 end
 
+--- sampev.onTextDrawHide, through the entry: a row profile's captured text
+--- goes with its draw.
+function M.onTextDrawHide(id)
+    local info = rowSlots[id]
+    if not info then return end
+    rowSlots[id] = nil
+    if info.row.gxt then clearGxtEntry(info.row.gxt) end
+end
+
 -- OnTextDrawSetString
 --- sampev.onTextDrawSetString, through the entry.
 function M.onTextDrawSetString(id, text)
     local s, cfg = srv(), srvCfg()
     if not s then return end
+    if s.rows then return rowOnSetString(id, text) end
     local sig = s.sig
 
     local posX, posY = sampTextdrawGetPos(id)
@@ -412,6 +642,7 @@ end
 local function srvApplySlot(slot, only)
     local s, cfg = srv(), srvCfg()
     if not s then return false end
+    if s.rows then return rowApplySlot(s, cfg, slot, only) end
     if not sampTextdrawIsExists(slot) then return false end
 
     local sig = s.sig
@@ -557,6 +788,13 @@ local function findTurfSlot()
 end
 
 local function updateTextDrawColors()
+    local s = srv()
+    if s and s.rows then
+        local c = rowTurfColor()
+        if not c or hud.elements.turf.text.color == c then return false end
+        hud.elements.turf.text.color = c
+        return true
+    end
     local color = turfSlot and turfColorAt(turfSlot)
 
     if not color then

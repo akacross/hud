@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.55")
+script_version("1.4.56")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hud")
 
@@ -577,6 +577,16 @@ local hud_defaultSettings = {
                      color2 = 4284091408, color3 = 4290058273},
         hpText    = {enabled = false, color = 4294967295},
         armorText = {enabled = false, color = 4294967295},
+    },
+    -- Unity's draws start where the server puts them, at its size and colour.
+    urp = {
+        turf      = {enabled = true, x = 95,  y = 306,  scale = 1, customColor = false, color = 4294967295},
+        zone      = {enabled = true, x = 95,  y = 319,  scale = 1, customColor = false, color = 4294967295},
+        clock     = {enabled = true, x = 577, y = 24,   scale = 1, customColor = false, color = 4294967295},
+        armorText = {enabled = true, x = 577, y = 44.5, scale = 1, customColor = false, color = 4294967295},
+        hpText    = {enabled = true, x = 577, y = 66.5, scale = 1, customColor = false, color = 4294967295},
+        logo      = {enabled = true, x = 633, y = 2,    scale = 1, customColor = false, color = 4294967295,
+                     custom = false, text = 'akacross.net', customBoxColor = false, boxColor = 4294967295},
     },
 }
 
@@ -1295,6 +1305,7 @@ end
 -- them for the live server (returns the RPC's replacement, or nil).
 function sampev.onShowTextDraw(id, data) return hudServerM.onShowTextDraw(id, data) end
 function sampev.onTextDrawSetString(id, text) return hudServerM.onTextDrawSetString(id, text) end
+function sampev.onTextDrawHide(id) return hudServerM.onTextDrawHide(id) end
 
 -- Another script came up (badge.lua, autobind): re-read the claims now.
 function onScriptLoad() claimSet:loaded() end
