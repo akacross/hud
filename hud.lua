@@ -1,9 +1,9 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.57")
+script_version("1.4.58")
 script_authors("akacross")
-script_url("https://gitlab.com/akacross/hud")
+script_url("https://github.com/akacross/hud")
 
 -- Profiler first (akacross.perf): it has to see every wait() and event handler
 -- this script registers. Inert until /perf turns it on for every mod at once.
@@ -16,7 +16,7 @@ local scriptName    = thisScriptRef.name
 local scriptVersion = thisScriptRef.version
 local shortName     = "hud"
 local MOD_ID        = 'hud'
-local REPO_URL      = 'https://gitlab.com/akacross/hud'
+local REPO_URL      = 'https://updates.akacross.com/akacross/hud'
 local RELEASE_REF   = 'v' .. scriptVersion
 
 -- Exit gate: set in onScriptTerminate so the draw callback stops before the D3D
@@ -106,60 +106,60 @@ local DEPENDENCIES = {
 local ASSETS = {
     {
         path = 'hud/weapons.dds',
-        url = 'https://gitlab.com/akacross/assets/-/raw/main/hud_weapons.dds',
+        url = 'https://updates.akacross.com/akacross/assets/-/raw/main/hud_weapons.dds',
         fallback = {
             path = 'hud/weapons.png',
-            url = 'https://gitlab.com/akacross/assets/-/raw/main/hud_weapons.png',
+            url = 'https://updates.akacross.com/akacross/assets/-/raw/main/hud_weapons.png',
         },
     },
     -- The per-icon files, for a missing atlas; literal, one per line, for the
     -- generator.
-    {path = 'hud/weapons/0.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/0.dds', fallback = {path = 'hud/weapons/0.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/0.png'}},
-    {path = 'hud/weapons/1.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/1.dds', fallback = {path = 'hud/weapons/1.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/1.png'}},
-    {path = 'hud/weapons/2.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/2.dds', fallback = {path = 'hud/weapons/2.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/2.png'}},
-    {path = 'hud/weapons/3.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/3.dds', fallback = {path = 'hud/weapons/3.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/3.png'}},
-    {path = 'hud/weapons/4.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/4.dds', fallback = {path = 'hud/weapons/4.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/4.png'}},
-    {path = 'hud/weapons/5.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/5.dds', fallback = {path = 'hud/weapons/5.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/5.png'}},
-    {path = 'hud/weapons/6.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/6.dds', fallback = {path = 'hud/weapons/6.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/6.png'}},
-    {path = 'hud/weapons/7.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/7.dds', fallback = {path = 'hud/weapons/7.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/7.png'}},
-    {path = 'hud/weapons/8.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/8.dds', fallback = {path = 'hud/weapons/8.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/8.png'}},
-    {path = 'hud/weapons/9.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/9.dds', fallback = {path = 'hud/weapons/9.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/9.png'}},
-    {path = 'hud/weapons/10.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/10.dds', fallback = {path = 'hud/weapons/10.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/10.png'}},
-    {path = 'hud/weapons/11.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/11.dds', fallback = {path = 'hud/weapons/11.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/11.png'}},
-    {path = 'hud/weapons/12.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/12.dds', fallback = {path = 'hud/weapons/12.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/12.png'}},
-    {path = 'hud/weapons/13.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/13.dds', fallback = {path = 'hud/weapons/13.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/13.png'}},
-    {path = 'hud/weapons/14.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/14.dds', fallback = {path = 'hud/weapons/14.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/14.png'}},
-    {path = 'hud/weapons/15.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/15.dds', fallback = {path = 'hud/weapons/15.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/15.png'}},
-    {path = 'hud/weapons/16.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/16.dds', fallback = {path = 'hud/weapons/16.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/16.png'}},
-    {path = 'hud/weapons/17.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/17.dds', fallback = {path = 'hud/weapons/17.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/17.png'}},
-    {path = 'hud/weapons/18.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/18.dds', fallback = {path = 'hud/weapons/18.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/18.png'}},
-    {path = 'hud/weapons/22.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/22.dds', fallback = {path = 'hud/weapons/22.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/22.png'}},
-    {path = 'hud/weapons/23.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/23.dds', fallback = {path = 'hud/weapons/23.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/23.png'}},
-    {path = 'hud/weapons/24.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/24.dds', fallback = {path = 'hud/weapons/24.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/24.png'}},
-    {path = 'hud/weapons/25.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/25.dds', fallback = {path = 'hud/weapons/25.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/25.png'}},
-    {path = 'hud/weapons/26.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/26.dds', fallback = {path = 'hud/weapons/26.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/26.png'}},
-    {path = 'hud/weapons/27.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/27.dds', fallback = {path = 'hud/weapons/27.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/27.png'}},
-    {path = 'hud/weapons/28.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/28.dds', fallback = {path = 'hud/weapons/28.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/28.png'}},
-    {path = 'hud/weapons/29.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/29.dds', fallback = {path = 'hud/weapons/29.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/29.png'}},
-    {path = 'hud/weapons/30.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/30.dds', fallback = {path = 'hud/weapons/30.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/30.png'}},
-    {path = 'hud/weapons/31.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/31.dds', fallback = {path = 'hud/weapons/31.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/31.png'}},
-    {path = 'hud/weapons/32.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/32.dds', fallback = {path = 'hud/weapons/32.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/32.png'}},
-    {path = 'hud/weapons/33.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/33.dds', fallback = {path = 'hud/weapons/33.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/33.png'}},
-    {path = 'hud/weapons/34.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/34.dds', fallback = {path = 'hud/weapons/34.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/34.png'}},
-    {path = 'hud/weapons/35.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/35.dds', fallback = {path = 'hud/weapons/35.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/35.png'}},
-    {path = 'hud/weapons/36.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/36.dds', fallback = {path = 'hud/weapons/36.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/36.png'}},
-    {path = 'hud/weapons/37.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/37.dds', fallback = {path = 'hud/weapons/37.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/37.png'}},
-    {path = 'hud/weapons/38.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/38.dds', fallback = {path = 'hud/weapons/38.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/38.png'}},
-    {path = 'hud/weapons/39.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/39.dds', fallback = {path = 'hud/weapons/39.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/39.png'}},
-    {path = 'hud/weapons/40.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/40.dds', fallback = {path = 'hud/weapons/40.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/40.png'}},
-    {path = 'hud/weapons/41.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/41.dds', fallback = {path = 'hud/weapons/41.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/41.png'}},
-    {path = 'hud/weapons/42.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/42.dds', fallback = {path = 'hud/weapons/42.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/42.png'}},
-    {path = 'hud/weapons/43.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/43.dds', fallback = {path = 'hud/weapons/43.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/43.png'}},
-    {path = 'hud/weapons/44.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/44.dds', fallback = {path = 'hud/weapons/44.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/44.png'}},
-    {path = 'hud/weapons/45.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/45.dds', fallback = {path = 'hud/weapons/45.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/45.png'}},
-    {path = 'hud/weapons/46.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/46.dds', fallback = {path = 'hud/weapons/46.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/46.png'}},
-    {path = 'hud/weapons/47.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/47.dds', fallback = {path = 'hud/weapons/47.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/47.png'}},
-    {path = 'hud/weapons/48.dds', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/48.dds', fallback = {path = 'hud/weapons/48.png', url = 'https://gitlab.com/akacross/hud/-/raw/main/resource/hud/weapons/48.png'}},
+    {path = 'hud/weapons/0.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/0.dds', fallback = {path = 'hud/weapons/0.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/0.png'}},
+    {path = 'hud/weapons/1.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/1.dds', fallback = {path = 'hud/weapons/1.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/1.png'}},
+    {path = 'hud/weapons/2.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/2.dds', fallback = {path = 'hud/weapons/2.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/2.png'}},
+    {path = 'hud/weapons/3.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/3.dds', fallback = {path = 'hud/weapons/3.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/3.png'}},
+    {path = 'hud/weapons/4.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/4.dds', fallback = {path = 'hud/weapons/4.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/4.png'}},
+    {path = 'hud/weapons/5.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/5.dds', fallback = {path = 'hud/weapons/5.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/5.png'}},
+    {path = 'hud/weapons/6.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/6.dds', fallback = {path = 'hud/weapons/6.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/6.png'}},
+    {path = 'hud/weapons/7.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/7.dds', fallback = {path = 'hud/weapons/7.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/7.png'}},
+    {path = 'hud/weapons/8.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/8.dds', fallback = {path = 'hud/weapons/8.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/8.png'}},
+    {path = 'hud/weapons/9.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/9.dds', fallback = {path = 'hud/weapons/9.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/9.png'}},
+    {path = 'hud/weapons/10.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/10.dds', fallback = {path = 'hud/weapons/10.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/10.png'}},
+    {path = 'hud/weapons/11.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/11.dds', fallback = {path = 'hud/weapons/11.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/11.png'}},
+    {path = 'hud/weapons/12.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/12.dds', fallback = {path = 'hud/weapons/12.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/12.png'}},
+    {path = 'hud/weapons/13.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/13.dds', fallback = {path = 'hud/weapons/13.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/13.png'}},
+    {path = 'hud/weapons/14.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/14.dds', fallback = {path = 'hud/weapons/14.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/14.png'}},
+    {path = 'hud/weapons/15.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/15.dds', fallback = {path = 'hud/weapons/15.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/15.png'}},
+    {path = 'hud/weapons/16.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/16.dds', fallback = {path = 'hud/weapons/16.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/16.png'}},
+    {path = 'hud/weapons/17.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/17.dds', fallback = {path = 'hud/weapons/17.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/17.png'}},
+    {path = 'hud/weapons/18.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/18.dds', fallback = {path = 'hud/weapons/18.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/18.png'}},
+    {path = 'hud/weapons/22.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/22.dds', fallback = {path = 'hud/weapons/22.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/22.png'}},
+    {path = 'hud/weapons/23.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/23.dds', fallback = {path = 'hud/weapons/23.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/23.png'}},
+    {path = 'hud/weapons/24.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/24.dds', fallback = {path = 'hud/weapons/24.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/24.png'}},
+    {path = 'hud/weapons/25.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/25.dds', fallback = {path = 'hud/weapons/25.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/25.png'}},
+    {path = 'hud/weapons/26.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/26.dds', fallback = {path = 'hud/weapons/26.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/26.png'}},
+    {path = 'hud/weapons/27.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/27.dds', fallback = {path = 'hud/weapons/27.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/27.png'}},
+    {path = 'hud/weapons/28.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/28.dds', fallback = {path = 'hud/weapons/28.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/28.png'}},
+    {path = 'hud/weapons/29.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/29.dds', fallback = {path = 'hud/weapons/29.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/29.png'}},
+    {path = 'hud/weapons/30.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/30.dds', fallback = {path = 'hud/weapons/30.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/30.png'}},
+    {path = 'hud/weapons/31.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/31.dds', fallback = {path = 'hud/weapons/31.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/31.png'}},
+    {path = 'hud/weapons/32.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/32.dds', fallback = {path = 'hud/weapons/32.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/32.png'}},
+    {path = 'hud/weapons/33.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/33.dds', fallback = {path = 'hud/weapons/33.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/33.png'}},
+    {path = 'hud/weapons/34.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/34.dds', fallback = {path = 'hud/weapons/34.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/34.png'}},
+    {path = 'hud/weapons/35.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/35.dds', fallback = {path = 'hud/weapons/35.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/35.png'}},
+    {path = 'hud/weapons/36.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/36.dds', fallback = {path = 'hud/weapons/36.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/36.png'}},
+    {path = 'hud/weapons/37.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/37.dds', fallback = {path = 'hud/weapons/37.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/37.png'}},
+    {path = 'hud/weapons/38.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/38.dds', fallback = {path = 'hud/weapons/38.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/38.png'}},
+    {path = 'hud/weapons/39.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/39.dds', fallback = {path = 'hud/weapons/39.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/39.png'}},
+    {path = 'hud/weapons/40.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/40.dds', fallback = {path = 'hud/weapons/40.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/40.png'}},
+    {path = 'hud/weapons/41.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/41.dds', fallback = {path = 'hud/weapons/41.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/41.png'}},
+    {path = 'hud/weapons/42.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/42.dds', fallback = {path = 'hud/weapons/42.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/42.png'}},
+    {path = 'hud/weapons/43.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/43.dds', fallback = {path = 'hud/weapons/43.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/43.png'}},
+    {path = 'hud/weapons/44.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/44.dds', fallback = {path = 'hud/weapons/44.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/44.png'}},
+    {path = 'hud/weapons/45.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/45.dds', fallback = {path = 'hud/weapons/45.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/45.png'}},
+    {path = 'hud/weapons/46.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/46.dds', fallback = {path = 'hud/weapons/46.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/46.png'}},
+    {path = 'hud/weapons/47.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/47.dds', fallback = {path = 'hud/weapons/47.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/47.png'}},
+    {path = 'hud/weapons/48.dds', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/48.dds', fallback = {path = 'hud/weapons/48.png', url = 'https://updates.akacross.com/akacross/hud/-/raw/main/resource/hud/weapons/48.png'}},
 }
 
 -- ---------------------------------------------------------------------------
@@ -353,8 +353,8 @@ end
 -- on both branches.
 local function fetchUrls(type, isBeta)
     local branch = isBeta and "beta" or "main"
-    local baseUrl = ("https://gitlab.com/akacross/%s/-/raw/%s/"):format(scriptName, branch)
-    local mainUrl = ("https://gitlab.com/akacross/%s/-/raw/main/"):format(scriptName)
+    local baseUrl = ("https://updates.akacross.com/akacross/%s/-/raw/%s/"):format(scriptName, branch)
+    local mainUrl = ("https://updates.akacross.com/akacross/%s/-/raw/main/"):format(scriptName)
     local paths = {
         script = baseUrl .. scriptName .. ".lua",
         update = baseUrl .. scriptName .. ".txt",

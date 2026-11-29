@@ -8,7 +8,7 @@ split**. The drawing side - the element/part model, the renderer seam and the
 font layer - is unchanged and is described in [API.md](API.md) under
 `akacross.draw`, `akacross.draw_imgui`, `akacross.render` and `akacross.fonts`.
 
-The repository is `gitlab.com/akacross/hud` as of 1.4.39. It was the last mod
+The repository is `github.com/akacross/hud` as of 1.4.39. It was the last mod
 here on GitHub.
 
 ---
