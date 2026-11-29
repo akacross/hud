@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.56")
+script_version("1.4.57")
 script_authors("akacross")
 script_url("https://gitlab.com/akacross/hud")
 
@@ -1603,7 +1603,7 @@ windows:add(MENU_TITLE, {
                         if tab.split then
                             tab.draw(bodySize())
                         else
-                            if imgui.BeginChild('##hudBody_' .. tab.id, bodySize(), false) then
+                            if imgui.BeginChild('##hudBody_' .. tab.id, bodySize()) then
                                 tab.draw()
                             end
                             imgui.EndChild()

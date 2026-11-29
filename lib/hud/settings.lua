@@ -14,7 +14,7 @@
     setup(); nothing is read from _G.
 ]]
 
-local M = { _VERSION = '0.1.8' }
+local M = { _VERSION = '0.1.9' }
 
 local imgui   = require('akacross.mimgui')
 local scaleM  = require('akacross.scale')
@@ -441,7 +441,7 @@ function M.renderElements(body)
     listSize.x, listSize.y = sf(LIST_W), h
     paneSize.x, paneSize.y = 0, h
 
-    imgui.BeginChild('##hudElemList', listSize, true)
+    imgui.BeginChild('##hudElemList', listSize, imgui.ChildFlags.Borders)
         imgui.TextDisabled('SHAPES')
         imgui.Separator()
         for i = 1, #Spec.tabs do
@@ -464,7 +464,7 @@ function M.renderElements(body)
 
     imgui.SameLine()
 
-    imgui.BeginChild('##hudElemBody', paneSize, false)
+    imgui.BeginChild('##hudElemBody', paneSize)
         renderElementBody(selected)
     imgui.EndChild()
 end
