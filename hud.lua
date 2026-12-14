@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.58")
+script_version("1.4.59")
 script_authors("akacross")
 script_url("https://github.com/akacross/hud")
 
@@ -1517,8 +1517,8 @@ local TABS = {
     {id = 'files', label = 'Files',     icon = 'FOLDER_OPEN', draw = hudFilesM.renderFiles},
     {id = 'keys',  label = 'Keybinds',  icon = 'KEYBOARD',
      draw = function() bindSet:render() end},
-    {id = 'iface', label = 'Interface', icon = 'SLIDERS',
-     draw = function() hudSettingsM.renderInterface(); updateUiM.section(release) end},
+    {id = 'iface', label = 'Interface', icon = 'SLIDERS',  draw = hudSettingsM.renderInterface},
+    {id = 'upd',   label = 'Updates',   icon = 'DOWNLOAD', draw = function() updateUiM.tab(release) end},
 }
 
 -- Built once.
