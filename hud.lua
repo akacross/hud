@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 script_name("hud")
 script_description("Customizable HUD")
-script_version("1.4.59")
+script_version("1.4.60")
 script_authors("akacross")
 script_url("https://github.com/akacross/hud")
 
